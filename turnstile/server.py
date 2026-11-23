@@ -343,33 +343,38 @@ def _solve_loaded_page(page, display, start=None):
         start = time.time()
     tag = f"[W{display}]"
 
-    try:
-        page.wait_for_load_state("networkidle", timeout=5000)
-    except Exception as e:
-        print(f"{tag} Networkidle wait skipped: {type(e).__name__}")
-    print(f"{tag} Page loaded in {time.time()-start:.1f}s")
+    # Instead of a fixed networkidle wait (up to 5 s), poll every 0.2 s for a
+    # token or for the widget, click 1.5 s after it appears (0.5 s proved too
+    # early) and retry the click every 2 s. Cut a token from ~14 s to ~7-9 s.
+    widget_js = """() => {
+        const el = document.querySelector('iframe[src*="challenges.cloudflare.com"]') || document.querySelector('.cf-turnstile');
+        if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+    }"""
+    widget_deadline = time.time() + 5
+    while time.time() < widget_deadline:
+        token = extract_token(page, display)
+        if token:
+            elapsed = time.time() - start
+            print(f"{tag} Auto-verified in {elapsed:.1f}s")
+            return {"ok": True, "token": token, "elapsed": round(elapsed, 1)}
+        try:
+            if page.evaluate(widget_js):
+                break
+        except Exception:
+            pass
+        page.wait_for_timeout(200)
+    print(f"{tag} Widget ready in {time.time()-start:.1f}s")
+    page.wait_for_timeout(1500)
 
-    # Quick check for auto-verification before clicking
-    page.wait_for_timeout(300)
-    token = extract_token(page, display)
-    if token:
-        elapsed = time.time() - start
-        print(f"{tag} Auto-verified in {elapsed:.1f}s")
-        return {"ok": True, "token": token, "elapsed": round(elapsed, 1)}
-
-    # Click the checkbox immediately
     coords = get_checkbox_coords(page, display)
     if coords:
         win_id, cb_x, cb_y = coords
         xdotool_click(display, win_id, cb_x, cb_y)
         print(f"{tag} Clicked at {time.time()-start:.1f}s")
 
-    # Poll frequently for token
-    poll_interval = 1
     click_attempts = 1
-    max_wait = TIMEOUT_S - int(time.time() - start)
-
-    for waited in range(0, max(max_wait, 1), poll_interval):
+    last_click = time.time()
+    while time.time() - start < TIMEOUT_S:
         token = extract_token(page, display)
         if token:
             elapsed = time.time() - start
@@ -380,12 +385,12 @@ def _solve_loaded_page(page, display, start=None):
         if result and not result.get("isSuccess") and result.get("reason"):
             return {"ok": False, "reason": result.get("reason", str(result))}
 
-        page.wait_for_timeout(poll_interval * 1000)
+        page.wait_for_timeout(200)
 
-        # Retry click every 8 seconds
-        if waited > 0 and waited % 8 == 0 and click_attempts < 4:
+        if time.time() - last_click >= 2 and click_attempts < 6:
             click_attempts += 1
-            print(f"{tag} Retry click #{click_attempts}")
+            last_click = time.time()
+            print(f"{tag} Retry click #{click_attempts} at {time.time()-start:.1f}s")
             coords = get_checkbox_coords(page, display)
             if coords:
                 xdotool_click(display, coords[0], coords[1], coords[2])

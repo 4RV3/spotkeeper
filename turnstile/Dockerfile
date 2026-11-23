@@ -33,7 +33,7 @@ COPY server.py context_api.py ./
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh
 
-ENV WORKERS=1 REUSE_BROWSER=1 PORT=3099
+ENV WORKERS=1 REUSE_BROWSER=1 PORT=3099 PYTHONUNBUFFERED=1
 
 EXPOSE 3099
 

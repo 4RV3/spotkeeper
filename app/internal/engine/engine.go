@@ -42,8 +42,10 @@ type Tokener interface {
 }
 
 const (
-	defaultAmount  = 15.0
-	reserveTimeout = 15 * time.Second
+	defaultAmount = 15.0
+	// the service answers a reservation in well under a second; a hung call must
+	// not eat the seconds right after the release
+	reserveTimeout = 8 * time.Second
 	code106Backoff = 3 * time.Second
 	// already106 consecutive 106 answers mean the user already holds a reservation
 	// for that time (one alone can be transient, as in the original workflow)
@@ -347,7 +349,7 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		}
 		e.logger().Info("reservation_attempt", "login", job.Login, "day", job.Day, "attempt", attempt,
 			"spot", spot.ID, "ok", err == nil, "err_code", ec, "err", shortErr(err),
-			"since_start_ms", ms(e.Now().Sub(st.base)))
+			"since_start_ms", ms(e.Now().Sub(st.base)), "url_h", h8(url), "sid_h", sidHash(url))
 		if err == nil {
 			return e.pay(ctx, job, st, spot.ID, resID, reserves)
 		}
