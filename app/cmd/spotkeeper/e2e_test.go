@@ -34,8 +34,11 @@ func fakeService(t *testing.T) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/api/")
-		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "Chrome/") {
-			t.Errorf("%s sent User-Agent %q, want the Chrome default", p, ua)
+		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "CFNetwork/") {
+			t.Errorf("%s sent User-Agent %q, want the iOS app default", p, ua)
+		}
+		if p == "Payments/start-payment" {
+			t.Error("app 4.8.1 no longer sends Payments/start-payment")
 		}
 		switch {
 		case p == "Sessions/native":
@@ -60,8 +63,8 @@ func fakeService(t *testing.T) *httptest.Server {
 			writeJSON(w, ok(map[string]any{"id": "res1"}))
 		case strings.HasPrefix(p, "Payments/amount/"):
 			writeJSON(w, ok(map[string]any{"data": map[string]any{"totalPrice": 15.0}}))
-		case p == "Payments/start-payment":
-			writeJSON(w, ok(map[string]any{"id": "proc1"}))
+		case p == "Sessions/prolongation":
+			writeJSON(w, ok(map[string]any{"jwt": jwt}))
 		case p == "Payments/v2/configurations", p == "Parkings/parking-cost", p == "Parkings/parking-details",
 			p == "Parkings/private-parkings/details", p == "Parkings/reservation-policies":
 			writeJSON(w, ok(map[string]any{}))

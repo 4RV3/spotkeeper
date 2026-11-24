@@ -10,6 +10,8 @@ import (
 type Session struct {
 	JWT string
 	Exp time.Time
+	// Iat is when the JWT was issued (zero when the token has no iat).
+	Iat time.Time
 }
 
 // Vehicle is a registered vehicle.

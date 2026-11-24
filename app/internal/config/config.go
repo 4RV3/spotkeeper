@@ -34,7 +34,7 @@ type Config struct {
 	TurnstilePrefix string
 	AppVersion      string
 	// UserAgent (USER_AGENT) is sent as the User-Agent of every service API
-	// call; DefaultUserAgent (Chrome on Android) when unset, never Go's own.
+	// call; DefaultUserAgent (the iOS app's) when unset, never Go's own.
 	UserAgent    string
 	TurnstileURL string
 	PrepareLead  time.Duration
@@ -52,8 +52,17 @@ type Config struct {
 }
 
 // DefaultUserAgent is the User-Agent sent to the service API when USER_AGENT
-// is unset: Chrome on Android (the mobile app's real one is not in its logs).
-const DefaultUserAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36"
+// is unset. The app's debug logs (4.8.1 on iOS) do not show it, so this is
+// the most likely value, not a captured one: the form iOS networking
+// (NSURLSession) sends for a React Native app, "<bundle name>/<build>
+// CFNetwork/<v> Darwin/<v>". ParkCashMobile follows the Android package
+// com.parkcashmobile; the build number is unknown; CFNetwork/Darwin are
+// those of iOS 18.6.
+const DefaultUserAgent = "ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0"
+
+// DefaultAppVersion is the mobile app version sent in x-pc-mobile-app-version
+// (APP_VERSION overrides it): the one in the latest debug log (2026-11-24).
+const DefaultAppVersion = "4.8.1"
 
 // loader reads variables with defaults and remembers the first parse error.
 type loader struct {
@@ -124,7 +133,7 @@ func Load(getenv func(string) string) (Config, error) {
 		ListenAddr:   l.str("LISTEN_ADDR", ":8080"),
 		DBPath:       l.str("DB_PATH", "/data/spotkeeper.db"),
 		CookieSecure: l.boolean("COOKIE_SECURE", false),
-		AppVersion:   l.str("APP_VERSION", "4.7.1"),
+		AppVersion:   l.str("APP_VERSION", DefaultAppVersion),
 		UserAgent:    strings.TrimSpace(l.str("USER_AGENT", DefaultUserAgent)),
 		TurnstileURL: l.str("TURNSTILE_URL", "http://turnstile:3099"),
 		PrepareLead:  l.duration("PREPARE_LEAD", 10*time.Minute),

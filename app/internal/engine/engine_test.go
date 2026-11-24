@@ -32,9 +32,7 @@ type fakeAPI struct {
 	amount    model.Amount
 	amountN   int
 	amounts   []float64
-	startErr  error
-	starts    []string // "orderID amount reservationID" per StartPayment call
-	payCalls  []string // payment call order: amount, start, card
+	payCalls  []string // payment call order: amount, card
 }
 
 func (f *fakeAPI) Offers(ctx context.Context, jwt, p string, s, e time.Time) (model.Offers, error) {
@@ -59,13 +57,6 @@ func (f *fakeAPI) PaymentAmount(ctx context.Context, jwt, r string) (model.Amoun
 	f.payCalls = append(f.payCalls, "amount")
 	f.mu.Unlock()
 	return f.amount, f.amountErr
-}
-func (f *fakeAPI) StartPayment(ctx context.Context, jwt, orderID string, a float64, r string) (string, error) {
-	f.mu.Lock()
-	f.starts = append(f.starts, fmt.Sprintf("%s %v %s", orderID, a, r))
-	f.payCalls = append(f.payCalls, "start")
-	f.mu.Unlock()
-	return "S1", f.startErr
 }
 func (f *fakeAPI) StartCardPayment(ctx context.Context, jwt, c string, a float64, r, ip string) (string, error) {
 	f.mu.Lock()

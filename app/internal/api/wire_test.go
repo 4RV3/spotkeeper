@@ -13,8 +13,9 @@ import (
 	"spotkeeper/internal/model"
 )
 
-// The expected strings below are copied from the mobile app's debug log
-// (app 4.7.1, 2026-10-23): query and JSON key order must match it exactly.
+// The expected strings below are copied from the mobile app's debug logs
+// (app 4.7.1, 2026-10-23; app 4.8.1, 2026-11-24): query and JSON key order
+// must match them exactly.
 
 type wireRec struct {
 	mu    sync.Mutex
@@ -86,22 +87,17 @@ func TestWirePaymentBodies(t *testing.T) {
 	if err != nil || amt != (model.Amount{Total: 15}) {
 		t.Fatal(amt, err)
 	}
-	c.StartPayment(ctx, "j", "6a496b6a0f9e49528a1709799884f9b1", 15, res)
 	c.StartCardPayment(ctx, "j", "019bfc0b-a2dd-4226-a63a-6fdee023747a", 15, res, "185.135.194.101")
 	c.PaymentStatus(ctx, "j", "01a16842-a6ce-4b0b-a2ae-c66d11ce1cc5")
 	wantReqs := []string{
 		"GET Payments/amount/" + res,
-		"POST Payments/start-payment",
 		"POST Payments/start-saved-credit-card-payment",
 		"GET Payments/payment-status?PaymentId=01a16842-a6ce-4b0b-a2ae-c66d11ce1cc5",
 	}
 	if strings.Join(rec.reqs, "\n") != strings.Join(wantReqs, "\n") {
 		t.Fatal(rec.reqs)
 	}
-	if got := rec.body[wantReqs[1]]; got != `{"orderId":"6a496b6a0f9e49528a1709799884f9b1","amount":15,"paymentTargetType":0,"targetObjectId":"`+res+`"}` {
-		t.Fatal(got)
-	}
-	if got := rec.body[wantReqs[2]]; got != `{"cardId":"019bfc0b-a2dd-4226-a63a-6fdee023747a","amount":15,"paymentTargetType":0,"targetObjectId":"`+res+`","ipAddress":"185.135.194.101"}` {
+	if got := rec.body[wantReqs[1]]; got != `{"cardId":"019bfc0b-a2dd-4226-a63a-6fdee023747a","amount":15,"paymentTargetType":0,"targetObjectId":"`+res+`","ipAddress":"185.135.194.101"}` {
 		t.Fatal(got)
 	}
 }
@@ -144,7 +140,6 @@ func TestWireCheckoutContext(t *testing.T) {
 	rest := append([]string(nil), rec.reqs[1:]...)
 	sort.Strings(rest)
 	want := []string{
-		"GET Payments/v2/configurations?parkingId=" + logParking,
 		"GET Payments/v2/configurations?parkingId=" + logParking,
 		"GET Payments/v2/credit-cards?parkingId=" + logParking,
 		"GET Vehicles/v2?parkingId=" + logParking,

@@ -190,10 +190,10 @@ When all steps show ✓, "Konfiguracja poprawna" (configuration correct) appears
 
 ## How it works day to day
 
-1. Every day, about 10 minutes before the opening time (`PREPARE_LEAD`), SpotKeeper logs in to the service and prepares the session.
+1. Every day, about 10 minutes before the opening time (`PREPARE_LEAD`), SpotKeeper prepares the service session: like the mobile app it renews the stored session (`Sessions/prolongation`), and logs in with the password once that has expired.
 2. The target day is the day 28 days later. If it falls on a ticked weekday, is not a day off and (with "Skip holidays" on) not a holiday, the program books.
 3. Exactly at the opening time it asks the service for free spots, picks one (skipping handicapped, charger and mini-EV spots; matching the chosen level), solves the Turnstile check through the `turnstile` service and books. It makes up to 10 attempts, at most 7.5 minutes in total. If the service answers twice that you already have a booking for that time, the day gets the status "pominięto" (skipped).
-4. After a successful booking it does what the mobile app does: reads the reservation price and registers the payment (at most 5 s in total, 2 tries each), then pays with the saved card (up to 5 tries) and checks the status every 2 seconds, up to 20 times.
+4. After a successful booking it does what the mobile app does: reads the reservation price (at most 5 s, 2 tries), then pays with the saved card (up to 5 tries) and checks the status every 2 seconds, up to 20 times.
 
 In the calendar and in the history (the "Ostatnie rezerwacje" table with columns: day, type, status, attempts, spot, details) you will see a status:
 
@@ -319,8 +319,8 @@ You set them in the `environment:` section of the `spotkeeper` service in `docke
 | `POLL_INTERVAL` | no | `500ms` | how often to poll for free spots |
 | `PREPARE_LEAD` | no | `10m` | how long before the opening time to prepare the session |
 | `MAX_TOKEN_AGE` | no | `30s` | maximum age of a turnstile token |
-| `APP_VERSION` | no | `4.7.1` | app version sent to the service API (change only if the service requires a newer one) |
-| `USER_AGENT` | no | Chrome on Android (`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36`) | User-Agent header sent to the service API. You can use the value seen in the mobile app's traffic (e.g. via HTTP Toolkit or mitmproxy) |
+| `APP_VERSION` | no | `4.8.1` | app version sent to the service API (change only if the service requires a newer one) |
+| `USER_AGENT` | no | the iOS app (`ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0`) | User-Agent header sent to the service API. The default is the iPhone app's most likely header, not a captured one (the app's logs do not show it). You can use the value seen in the mobile app's traffic (e.g. via HTTP Toolkit or mitmproxy) |
 
 The `turnstile` service has its own variables (among others `PORT`, `WORKERS`, `CONTEXT_REQUEST_TIMEOUT_S`); they are described in [turnstile/README.md](../turnstile/README.md). You usually do not need to change them.
 

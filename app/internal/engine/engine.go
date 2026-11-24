@@ -21,7 +21,6 @@ type API interface {
 	Offers(ctx context.Context, jwt, parkingID string, start, end time.Time) (model.Offers, error)
 	Reserve(ctx context.Context, jwt, spotID string, start, end time.Time, token, vehicleID string) (string, error)
 	PaymentAmount(ctx context.Context, jwt, reservationID string) (model.Amount, error)
-	StartPayment(ctx context.Context, jwt, orderID string, amount float64, reservationID string) (string, error)
 	StartCardPayment(ctx context.Context, jwt, cardID string, amount float64, reservationID, ip string) (string, error)
 	PaymentStatus(ctx context.Context, jwt, paymentID string) (int, error)
 }
@@ -65,9 +64,9 @@ const (
 	// still-running CheckoutContext; checkoutTimeout bounds CheckoutContext.
 	checkoutWait    = 300 * time.Millisecond
 	checkoutTimeout = 5 * time.Second
-	// prePayBudget bounds Payments/amount and Payments/start-payment together
-	// (prePayTries each, prePayRetryWait apart), so the card is charged soon
-	// after the booking even when they fail or hang.
+	// prePayBudget bounds Payments/amount (prePayTries, prePayRetryWait
+	// apart), so the card is charged soon after the booking even when it
+	// fails or hangs.
 	prePayBudget    = 5 * time.Second
 	prePayTries     = 2
 	prePayRetryWait = 500 * time.Millisecond
@@ -435,11 +434,12 @@ func (e *Engine) retryN(ctx context.Context, tries int, wait time.Duration, job 
 }
 
 // pay runs under the parent ctx only: the search budget must not cut a
-// payment after a successful reservation. Mirrors the mobile app: the amount
-// is read from Payments/amount (the configured amount is the fallback when
-// that fails), a payment process is registered with Payments/start-payment,
-// the saved card is charged and the status is then checked immediately and
-// every PayInterval, PayPolls checks in total.
+// payment after a successful reservation. Mirrors the mobile app (4.8.1): the
+// amount is read from Payments/amount (the configured amount is the fallback
+// when that fails), the saved card is charged right away and the status is
+// then checked immediately and every PayInterval, PayPolls checks in total.
+// App 4.7.1 also sent Payments/start-payment before the card payment; 4.8.1
+// no longer does.
 func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, resID string, attempts int) model.Result {
 	res := model.Result{SpotID: spotID, ReservationID: resID, Attempts: attempts, Status: model.StatusUnconfirmed}
 	amount := e.cfg.PaymentAmount
@@ -466,15 +466,6 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 		return res
 	} else if amt.Total > 0 {
 		amount = amt.Total
-	}
-
-	orderID := newOrderID()
-	if err := e.retryN(pre, prePayTries, prePayRetryWait, job, st, func(jwt string) error {
-		_, err := e.api.StartPayment(pre, jwt, orderID, amount, resID)
-		return err
-	}); err != nil {
-		// the card payment below is still tried: an unpaid reservation is lost
-		e.logger().Warn("start_payment_error", "login", job.Login, "day", job.Day, "err", shortErr(err))
 	}
 
 	var payID string
@@ -515,16 +506,6 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 		}
 	}
 	return res
-}
-
-// newOrderID returns a random version-4 UUID as 32 lowercase hex digits, the
-// orderId format the mobile app sends to Payments/start-payment.
-func newOrderID() string {
-	b := make([]byte, 16)
-	_, _ = crand.Read(b)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return hex.EncodeToString(b)
 }
 
 // newRunID returns a random hex id for one reservation run.

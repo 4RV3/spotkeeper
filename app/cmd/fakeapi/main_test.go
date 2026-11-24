@@ -18,7 +18,7 @@ func TestRealClientsAgainstFake(t *testing.T) {
 	ctx := context.Background()
 	hc := api.NewHTTPClient()
 
-	pc := api.New(s.URL+"/pc/api", "4.7.1", hc)
+	pc := api.New(s.URL+"/pc/api", "4.8.1", hc)
 	sess, err := pc.Login(ctx, "jan.kowalski@example.com", "pw")
 	if err != nil || sess.Exp.Before(time.Now()) {
 		t.Fatalf("login: %+v %v", sess, err)
@@ -60,8 +60,8 @@ func TestRealClientsAgainstFake(t *testing.T) {
 	if err != nil || amt.Total != 15 || amt.Free {
 		t.Fatalf("amount: %+v %v", amt, err)
 	}
-	if _, err := pc.StartPayment(ctx, sess.JWT, "6a496b6a0f9e49528a1709799884f9b1", amt.Total, res); err != nil {
-		t.Fatalf("start payment: %v", err)
+	if s2, err := pc.Prolong(ctx, sess.JWT); err != nil || s2.JWT == "" {
+		t.Fatalf("prolong: %+v %v", s2, err)
 	}
 	pay, err := pc.StartCardPayment(ctx, sess.JWT, "card1", 15, res, "1.2.3.4")
 	if err != nil {
@@ -77,7 +77,7 @@ func TestFakeParkingsAndLevels(t *testing.T) {
 	s := httptest.NewServer(newServer(10*time.Millisecond, 2).routes())
 	defer s.Close()
 	ctx := context.Background()
-	pc := api.New(s.URL+"/pc/api", "4.7.1", api.NewHTTPClient())
+	pc := api.New(s.URL+"/pc/api", "4.8.1", api.NewHTTPClient())
 	ps, err := pc.ParkingsList(ctx, "j")
 	if err != nil || len(ps) != 2 || ps[0].Name != "Parking Testowy" || ps[1].Street != "Wzorcowa 22B" {
 		t.Fatalf("parkings: %+v %v", ps, err)
@@ -88,7 +88,7 @@ func TestFakeParkingsAndLevels(t *testing.T) {
 	}
 	none := httptest.NewServer(newServer(10*time.Millisecond, 0).routes())
 	defer none.Close()
-	lv, err = api.New(none.URL+"/pc/api", "4.7.1", api.NewHTTPClient()).ParkingLevels(ctx, "j", ps[0].ID, time.Now())
+	lv, err = api.New(none.URL+"/pc/api", "4.8.1", api.NewHTTPClient()).ParkingLevels(ctx, "j", ps[0].ID, time.Now())
 	if err != nil || len(lv) != 0 {
 		t.Fatalf("levels without free spots: %v %v", lv, err)
 	}

@@ -18,3 +18,4 @@ webapp/*.pub
 
 # commit stamped by the deploy script / CI for /admin
 webapp/VERSION
+logs_*.log

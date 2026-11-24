@@ -188,10 +188,10 @@ Gdy wszystkie kroki mają ✓, pojawia się „Konfiguracja poprawna". Gotowe: S
 
 ## Jak to działa na co dzień
 
-1. Co dzień, ok. 10 minut przed godziną otwarcia (`PREPARE_LEAD`), SpotKeeper loguje się do serwisu i przygotowuje sesję.
+1. Co dzień, ok. 10 minut przed godziną otwarcia (`PREPARE_LEAD`), SpotKeeper przygotowuje sesję w serwisie: jak aplikacja mobilna odświeża zapisaną sesję (`Sessions/prolongation`), a gdy ta wygasła, loguje się hasłem.
 2. Dniem docelowym jest dzień oddalony o zasięg rezerwacji (domyślnie 28 dni). Jeśli wypada w zaznaczonym dniu tygodnia, nie jest urlopem ani (przy włączonym „Pomijaj święta") świętem, program rezerwuje.
 3. Dokładnie o godzinie otwarcia odpytuje serwis o wolne miejsca, wybiera jedno (z pominięciem miejsc dla niepełnosprawnych, z ładowarką i mini-EV; zgodne z wybranym poziomem), rozwiązuje zabezpieczenie Turnstile przez usługę `turnstile` i rezerwuje. Robi do 10 prób, w sumie do 7,5 minuty. Jeśli serwis dwa razy odpowie, że masz już rezerwację na ten czas, dzień dostaje status „pominięto".
-4. Po udanej rezerwacji robi to samo co aplikacja mobilna: pobiera cenę rezerwacji i rejestruje płatność (razem najwyżej 5 s, po 2 próby), potem płaci zapisaną kartą (do 5 prób) i sprawdza status co 2 sekundy, do 20 razy.
+4. Po udanej rezerwacji robi to samo co aplikacja mobilna: pobiera cenę rezerwacji (najwyżej 5 s, 2 próby), potem płaci zapisaną kartą (do 5 prób) i sprawdza status co 2 sekundy, do 20 razy.
 
 W kalendarzu i w historii (tabela „Ostatnie rezerwacje", kolumny: dzień, typ, status, próby, miejsce, szczegóły) zobaczysz status:
 
@@ -317,8 +317,8 @@ Ustawiasz je w sekcji `environment:` usługi `spotkeeper` w `docker-compose.yml`
 | `POLL_INTERVAL` | nie | `500ms` | jak często odpytywać o wolne miejsca |
 | `PREPARE_LEAD` | nie | `10m` | ile przed godziną otwarcia przygotować sesję |
 | `MAX_TOKEN_AGE` | nie | `30s` | maksymalny wiek tokenu turnstile |
-| `APP_VERSION` | nie | `4.7.1` | wersja aplikacji wysyłana do API serwisu (zmieniaj tylko, gdy serwis wymaga nowszej) |
-| `USER_AGENT` | nie | Chrome na Androidzie (`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36`) | nagłówek User-Agent wysyłany do API serwisu. Możesz wpisać wartość podejrzaną w ruchu aplikacji mobilnej (np. przez HTTP Toolkit lub mitmproxy) |
+| `APP_VERSION` | nie | `4.8.1` | wersja aplikacji wysyłana do API serwisu (zmieniaj tylko, gdy serwis wymaga nowszej) |
+| `USER_AGENT` | nie | aplikacja na iOS (`ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0`) | nagłówek User-Agent wysyłany do API serwisu. Domyślna wartość to najbardziej prawdopodobny nagłówek aplikacji na iPhonie, a nie podejrzany w ruchu (logi aplikacji go nie pokazują). Możesz wpisać wartość podejrzaną w ruchu aplikacji mobilnej (np. przez HTTP Toolkit lub mitmproxy) |
 
 Usługa `turnstile` ma własne zmienne (m.in. `PORT`, `WORKERS`, `CONTEXT_REQUEST_TIMEOUT_S`); opisuje je [turnstile/README.md](../turnstile/README.md). Zwykle nie musisz ich zmieniać.
 
