@@ -111,7 +111,7 @@
 <label for="plate">Numer rejestracyjny</label>
 <input type="text" id="plate" name="plate" value="{{.Settings.Plate}}" required>
 <label for="level">Poziom</label>
-<select id="level" name="level" data-current="{{.Settings.Level}}">
+<select id="level" name="level" data-current="{{.Settings.Level}}" data-random="{{.LevelRandom}}" data-random-label="{{.LevelRandomLabel}}">
 {{range .LevelOpts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select>
 <p id="level-note" class="muted hint" hidden></p>

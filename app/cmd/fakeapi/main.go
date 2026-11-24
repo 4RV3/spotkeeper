@@ -139,6 +139,9 @@ func (s *server) timeline(w http.ResponseWriter, r *http.Request) {
 	for i := range entries {
 		day := d.AddDate(0, 0, i)
 		entries[i] = map[string]any{"day": day.UTC().Format("2006-01-02T15:04:05+00:00"), "freePlacesCount": s.free}
+		if s.free > 0 {
+			entries[i]["randomFreeSpotId"] = fmt.Sprintf("spot-%03d", rand.IntN(400))
+		}
 	}
 	writeJSON(w, http.StatusOK, ok(map[string]any{"entries": entries, "turnstileUrl": s.turnstileURL()}))
 }

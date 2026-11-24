@@ -190,7 +190,7 @@ Gdy wszystkie kroki mają ✓, pojawia się „Konfiguracja poprawna". Gotowe: S
 
 1. Co dzień, ok. 10 minut przed godziną otwarcia (`PREPARE_LEAD`), SpotKeeper przygotowuje sesję w serwisie: jak aplikacja mobilna odświeża zapisaną sesję (`Sessions/prolongation`), a gdy ta wygasła, loguje się hasłem.
 2. Dniem docelowym jest dzień oddalony o zasięg rezerwacji (domyślnie 28 dni). Jeśli wypada w zaznaczonym dniu tygodnia, nie jest urlopem ani (przy włączonym „Pomijaj święta") świętem, program rezerwuje.
-3. Dokładnie o godzinie otwarcia odpytuje serwis o wolne miejsca, wybiera jedno (z pominięciem miejsc dla niepełnosprawnych, z ładowarką i mini-EV; zgodne z wybranym poziomem), rozwiązuje zabezpieczenie Turnstile przez usługę `turnstile` i rezerwuje. Robi do 10 prób, w sumie do 7,5 minuty. Jeśli serwis dwa razy odpowie, że masz już rezerwację na ten czas, dzień dostaje status „pominięto".
+3. Dokładnie o godzinie otwarcia odpytuje serwis o wolne miejsca, wybiera jedno (z pominięciem miejsc dla niepełnosprawnych, z ładowarką i mini-EV; zgodne z wybranym poziomem, a przy opcji „losowe miejsce z serwisu” to, które wylosował serwis, tak jak w aplikacji mobilnej), rozwiązuje zabezpieczenie Turnstile przez usługę `turnstile` i rezerwuje. Robi do 10 prób, w sumie do 7,5 minuty. Jeśli serwis dwa razy odpowie, że masz już rezerwację na ten czas, dzień dostaje status „pominięto".
 4. Po udanej rezerwacji robi to samo co aplikacja mobilna: pobiera cenę rezerwacji (najwyżej 5 s, 2 próby), potem płaci zapisaną kartą (do 5 prób) i sprawdza status co 2 sekundy, do 20 razy.
 
 W kalendarzu i w historii (tabela „Ostatnie rezerwacje", kolumny: dzień, typ, status, próby, miejsce, szczegóły) zobaczysz status:

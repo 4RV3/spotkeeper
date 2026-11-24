@@ -69,6 +69,18 @@ func TestWireTimelineQuery(t *testing.T) {
 	}
 }
 
+// Timeline entries as in the app 4.8.1 log: randomFreeSpotId only on days
+// with free spots; days are Warsaw dates.
+func TestWireTimelineRandomSpot(t *testing.T) {
+	c, _ := wireServer(t, `{"entries":[{"day":"2026-11-26T23:00:00+00:00","freePlacesCount":0,"minPricePerHour":0},`+
+		`{"day":"2026-11-27T23:00:00+00:00","freePlacesCount":458,"randomFreeSpotId":"e01bfd97-a087-4503-8a28-000000000047","minPricePerHour":0}]}`)
+	days, err := c.Timeline(context.Background(), "j", logParking, time.Now())
+	if err != nil || len(days) != 2 || days[0].RandomSpotID != "" ||
+		days[1] != (model.DayFree{Day: "2026-11-28", Free: 458, RandomSpotID: "e01bfd97-a087-4503-8a28-000000000047"}) {
+		t.Fatalf("%+v %v", days, err)
+	}
+}
+
 func TestWireReserveBody(t *testing.T) {
 	c, rec := wireServer(t, `{"id":"r"}`)
 	c.Reserve(context.Background(), "j", "59c12250-6ccf-4e9f-96f7-000000000021", logStart, logEnd, "TOK", "0188a550-67df-4ebd-b464-2af6a4d77bf3")

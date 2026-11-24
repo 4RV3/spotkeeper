@@ -192,7 +192,7 @@ When all steps show ✓, "Konfiguracja poprawna" (configuration correct) appears
 
 1. Every day, about 10 minutes before the opening time (`PREPARE_LEAD`), SpotKeeper prepares the service session: like the mobile app it renews the stored session (`Sessions/prolongation`), and logs in with the password once that has expired.
 2. The target day is the day 28 days later. If it falls on a ticked weekday, is not a day off and (with "Skip holidays" on) not a holiday, the program books.
-3. Exactly at the opening time it asks the service for free spots, picks one (skipping handicapped, charger and mini-EV spots; matching the chosen level), solves the Turnstile check through the `turnstile` service and books. It makes up to 10 attempts, at most 7.5 minutes in total. If the service answers twice that you already have a booking for that time, the day gets the status "pominięto" (skipped).
+3. Exactly at the opening time it asks the service for free spots, picks one (skipping handicapped, charger and mini-EV spots; matching the chosen level, or with "losowe miejsce z serwisu" the spot the service drew, as the mobile app does), solves the Turnstile check through the `turnstile` service and books. It makes up to 10 attempts, at most 7.5 minutes in total. If the service answers twice that you already have a booking for that time, the day gets the status "pominięto" (skipped).
 4. After a successful booking it does what the mobile app does: reads the reservation price (at most 5 s, 2 tries), then pays with the saved card (up to 5 tries) and checks the status every 2 seconds, up to 20 times.
 
 In the calendar and in the history (the "Ostatnie rezerwacje" table with columns: day, type, status, attempts, spot, details) you will see a status:

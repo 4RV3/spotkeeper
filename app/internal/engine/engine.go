@@ -35,6 +35,13 @@ type ContextAPI interface {
 	CheckoutContext(ctx context.Context, jwt, parkingID, spotID string, start, end time.Time) error
 }
 
+// TimelineAPI is the optional part of the API used with
+// model.LevelServiceRandom: the day timeline carries the spot the service
+// drew for each day.
+type TimelineAPI interface {
+	Timeline(ctx context.Context, jwt, parkingID string, start time.Time) ([]model.DayFree, error)
+}
+
 // Tokener mints a solved turnstile token.
 type Tokener interface {
 	Token(ctx context.Context, turnstileURL, requestID string) (model.Token, error)
@@ -266,6 +273,9 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		if !e.Now().Before(deadline) {
 			return model.Result{Status: model.StatusFailed, Err: "budget exhausted", Attempts: reserves}
 		}
+		// with the service's random spot the timeline is asked first, as the
+		// app does, but the offers call does not wait for it
+		drawn := e.serviceRandom(ctx, job)
 		var offers model.Offers
 		err := e.withRelogin(ctx, job, st, func(jwt string) (err error) {
 			offers, err = e.api.Offers(ctx, jwt, job.ParkingID, job.Start, job.End)
@@ -274,16 +284,7 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		var spot model.Spot
 		found := false
 		if err == nil {
-			for {
-				spot, found = SelectSpot(offers.Spots, job.Level, func(id string) bool { return rejected[id] }, e.Rand)
-				if !found {
-					break
-				}
-				if e.claims.Claim(job.Day, spot.ID) {
-					break
-				}
-				rejected[spot.ID] = true
-			}
+			spot, found = e.pickSpot(job, offers.Spots, rejected, drawn)
 		}
 		if !found {
 			if !pause(e.pollInterval()) {
@@ -376,6 +377,77 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 	}
 	return model.Result{Status: model.StatusFailed, Attempts: reserves,
 		Err: fmt.Sprintf("Reservation failed after %d attempts", max)}
+}
+
+// serviceRandom starts, for model.LevelServiceRandom, the timeline call that
+// returns the spot the service drew for job.Day; the channel yields its ID
+// ("" when absent or on error). nil in any other mode.
+func (e *Engine) serviceRandom(ctx context.Context, job *model.Job) <-chan string {
+	if job.Level != model.LevelServiceRandom {
+		return nil
+	}
+	ta, ok := e.api.(TimelineAPI)
+	if !ok {
+		return nil
+	}
+	out := make(chan string, 1)
+	// job.JWT is read here, not in the goroutine: a relogin by the offers
+	// call may replace it meanwhile. A 401 here only means drawing our own.
+	jwt, now := job.JWT, e.Now()
+	go func() {
+		days, err := ta.Timeline(ctx, jwt, job.ParkingID, now)
+		id := ""
+		if err == nil {
+			for _, d := range days {
+				if d.Day == job.Day {
+					id = d.RandomSpotID
+					break
+				}
+			}
+		} else {
+			e.logger().Debug("timeline_error", "login", job.Login, "day", job.Day, "err", shortErr(err))
+		}
+		out <- id
+	}()
+	return out
+}
+
+// pickSpot claims a spot from spots. With drawn set (service random mode) it
+// takes the spot the service drew when it is among the offers, usable and
+// free; otherwise, and in every other mode, it draws one itself (any level
+// in service random mode).
+func (e *Engine) pickSpot(job *model.Job, spots []model.Spot, rejected map[string]bool, drawn <-chan string) (model.Spot, bool) {
+	level := job.Level
+	if drawn != nil {
+		level = ""
+		id := <-drawn
+		source := "own"
+		for _, s := range spots {
+			if s.ID != id || id == "" {
+				continue
+			}
+			if !s.Handicapped && !s.Charger && !s.MiniEV && !rejected[s.ID] && e.claims.Claim(job.Day, s.ID) {
+				e.logger().Debug("spot_pick", "login", job.Login, "day", job.Day, "source", "service", "spot", s.ID)
+				return s, true
+			}
+			source = "own_service_spot_unusable"
+			break
+		}
+		if id == "" {
+			source = "own_no_service_spot"
+		}
+		e.logger().Debug("spot_pick", "login", job.Login, "day", job.Day, "source", source)
+	}
+	for {
+		spot, found := SelectSpot(spots, level, func(id string) bool { return rejected[id] }, e.Rand)
+		if !found {
+			return model.Spot{}, false
+		}
+		if e.claims.Claim(job.Day, spot.ID) {
+			return spot, true
+		}
+		rejected[spot.ID] = true
+	}
 }
 
 // checkoutContext starts the API's CheckoutContext for spot in the

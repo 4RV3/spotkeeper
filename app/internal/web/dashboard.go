@@ -306,39 +306,49 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	}
 	plist, perr := s.parkings(r)
 	data := map[string]any{
-		"ParkingOpts": parkingOpts(plist, app.ParkingID),
-		"ParkingsErr": perr != nil,
-		"User":        login,
-		"Settings":    u,
-		"Days":        dayOpts(checked),
-		"Tasks":       tv,
-		"Cells":       cells,
-		"CalTitle":    monthName[atoi(month[5:7])-1] + " " + month[:4],
-		"CalMonth":    month,
-		"CalPrev":     prevMonth,
-		"CalNext":     nextMonth,
-		"CalIsCur":    month == today[:7],
-		"Next":        next,
-		"NextISO":     next.At.Format(time.RFC3339),
-		"Rate":        rate,
-		"Paid":        paid,
-		"Bad":         bad,
-		"NTasks":      len(tasks),
-		"Booked":      booked,
-		"Nearest":     nearest,
-		"FlashOK":     flashOK,
-		"FlashErr":    flashErr,
-		"Release":     s.releaseTime(),
-		"NowDay":      today,
-		"NowHM":       now.In(timeutil.Warsaw).Format("15:04"),
-		"App":         app,
-		"Amount":      strconv.FormatFloat(app.PaymentAmount, 'f', -1, 64),
-		"NoParking":   noParking,
-		"NoPlate":     strings.TrimSpace(u.Plate) == "",
-		"LevelSel":    u.Level,
-		"LevelOpts":   levelOptions(s.cachedLevels(app.ParkingID), u.Level),
+		"ParkingOpts":      parkingOpts(plist, app.ParkingID),
+		"ParkingsErr":      perr != nil,
+		"User":             login,
+		"Settings":         u,
+		"Days":             dayOpts(checked),
+		"Tasks":            tv,
+		"Cells":            cells,
+		"CalTitle":         monthName[atoi(month[5:7])-1] + " " + month[:4],
+		"CalMonth":         month,
+		"CalPrev":          prevMonth,
+		"CalNext":          nextMonth,
+		"CalIsCur":         month == today[:7],
+		"Next":             next,
+		"NextISO":          next.At.Format(time.RFC3339),
+		"Rate":             rate,
+		"Paid":             paid,
+		"Bad":              bad,
+		"NTasks":           len(tasks),
+		"Booked":           booked,
+		"Nearest":          nearest,
+		"FlashOK":          flashOK,
+		"FlashErr":         flashErr,
+		"Release":          s.releaseTime(),
+		"NowDay":           today,
+		"NowHM":            now.In(timeutil.Warsaw).Format("15:04"),
+		"App":              app,
+		"Amount":           strconv.FormatFloat(app.PaymentAmount, 'f', -1, 64),
+		"NoParking":        noParking,
+		"NoPlate":          strings.TrimSpace(u.Plate) == "",
+		"LevelSel":         levelLabel(u.Level),
+		"LevelOpts":        levelOptions(s.cachedLevels(app.ParkingID), u.Level),
+		"LevelRandom":      model.LevelServiceRandom,
+		"LevelRandomLabel": model.LevelServiceRandomLabel,
 	}
 	s.render(w, http.StatusOK, "dashboard.html", data)
+}
+
+// levelLabel is how a stored level is shown ("" = any level).
+func levelLabel(l string) string {
+	if l == model.LevelServiceRandom {
+		return model.LevelServiceRandomLabel
+	}
+	return l
 }
 
 var (

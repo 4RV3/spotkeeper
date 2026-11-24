@@ -54,6 +54,9 @@
     if (!parking || !level || !parking.getAttribute('data-levels-url')) return;
     var url = parking.getAttribute('data-levels-url');
     var seq = 0;
+    // model.LevelServiceRandom / LevelServiceRandomLabel
+    var RANDOM = level.getAttribute('data-random') || '@losowe';
+    var RANDOM_LABEL = level.getAttribute('data-random-label') || 'losowe miejsce z serwisu (jak w aplikacji)';
     function say(text) { if (text) { note.textContent = text; note.hidden = false; } else { note.textContent = ''; note.hidden = true; } }
     // Mirrors levelOptions in parkings.go: an exact match wins, then a unique
     // case-insensitive substring match; otherwise one labelled extra option.
@@ -65,9 +68,11 @@
         level.appendChild(o);
       }
       add('', 'dowolny');
+      add(RANDOM, RANDOM_LABEL);
       keep = (keep || '').trim();
       var sel = '', extra = '';
-      if (keep) {
+      if (keep === RANDOM) sel = RANDOM;
+      else if (keep) {
         if (!levels.length) extra = keep;
         else if (levels.indexOf(keep) !== -1) sel = keep;
         else {

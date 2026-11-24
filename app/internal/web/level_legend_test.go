@@ -10,7 +10,7 @@ import (
 func TestLevelLegacyValueMapsToFetched(t *testing.T) {
 	fetched := []string{"nadziemny (0,1)", "podziemny (-1,-2)"}
 	opts := levelOptions(fetched, "podziemny")
-	if len(opts) != 3 {
+	if len(opts) != 4 {
 		t.Fatalf("duplicates or missing options: %+v", opts)
 	}
 	for _, o := range opts {
@@ -19,7 +19,7 @@ func TestLevelLegacyValueMapsToFetched(t *testing.T) {
 		}
 	}
 	// exact value stays selected
-	if o := levelOptions(fetched, "nadziemny (0,1)"); !o[1].Selected || len(o) != 3 {
+	if o := levelOptions(fetched, "nadziemny (0,1)"); !o[2].Selected || len(o) != 4 {
 		t.Fatalf("exact: %+v", o)
 	}
 	// rendered dashboard (levels cached by the endpoint) shows the level once
@@ -31,7 +31,7 @@ func TestLevelLegacyValueMapsToFetched(t *testing.T) {
 	b := e.do("GET", "/", nil).Body.String()
 	sel := b[strings.Index(b, `<select id="level"`):]
 	sel = sel[:strings.Index(sel, "</select>")]
-	if strings.Count(sel, "<option") != 3 || !strings.Contains(sel, `<option value="podziemny (-1,-2)" selected>`) {
+	if strings.Count(sel, "<option") != 4 || !strings.Contains(sel, `<option value="podziemny (-1,-2)" selected>`) {
 		t.Fatal("legacy level not mapped: " + sel)
 	}
 }
@@ -40,15 +40,15 @@ func TestLevelUnknownStoredValueLabelled(t *testing.T) {
 	fetched := []string{"nadziemny (0,1)", "podziemny (-1,-2)"}
 	opts := levelOptions(fetched, "garaż")
 	last := opts[len(opts)-1]
-	if len(opts) != 4 || !last.Selected || last.Value != "garaż" || last.Label != "garaż (zapisany, nie występuje na parkingu)" {
+	if len(opts) != 5 || !last.Selected || last.Value != "garaż" || last.Label != "garaż (zapisany, nie występuje na parkingu)" {
 		t.Fatalf("%+v", opts)
 	}
 	// ambiguous substring is not guessed
-	if o := levelOptions([]string{"Poziom -1", "Poziom -2"}, "poziom"); len(o) != 4 || !o[3].Selected {
+	if o := levelOptions([]string{"Poziom -1", "Poziom -2"}, "poziom"); len(o) != 5 || !o[4].Selected {
 		t.Fatalf("ambiguous: %+v", o)
 	}
 	// no fetched list: the stored value is shown as is
-	if o := levelOptions(nil, "garaż"); len(o) != 2 || o[1].Label != "garaż" || !o[1].Selected {
+	if o := levelOptions(nil, "garaż"); len(o) != 3 || o[2].Label != "garaż" || !o[2].Selected {
 		t.Fatalf("no list: %+v", o)
 	}
 	// JS mirrors the same labels
@@ -93,5 +93,40 @@ func TestLegendCoversMarkers(t *testing.T) {
 		if !strings.Contains(css, sel) {
 			t.Errorf("css lacks %s", sel)
 		}
+	}
+}
+
+// The service-random mode is the second option, selected when stored, never
+// shown as an unknown level, and labelled in the legend.
+func TestLevelServiceRandomOption(t *testing.T) {
+	fetched := []string{"nadziemny (0,1)", "podziemny (-1,-2)"}
+	for _, f := range [][]string{fetched, nil} {
+		o := levelOptions(f, model.LevelServiceRandom)
+		if len(o) != 2+len(f) || o[1].Value != model.LevelServiceRandom || !o[1].Selected || o[1].Label != model.LevelServiceRandomLabel {
+			t.Fatalf("%+v", o)
+		}
+		for i, x := range o {
+			if i != 1 && x.Selected {
+				t.Fatalf("%+v", o)
+			}
+		}
+	}
+	if !validLevel(model.LevelServiceRandom) {
+		t.Fatal("not accepted on save")
+	}
+	var calls [2]int
+	e := newPEnv(t, &calls, fetched, nil)
+	e.st.settings.ParkingID = guidA
+	e.st.users[testLogin] = model.User{Login: testLogin, Plate: "X", Level: model.LevelServiceRandom, Schedule: "1", Active: true}
+	e.get("/settings/levels?parking="+guidA, true)
+	b := e.do("GET", "/", nil).Body.String()
+	if !strings.Contains(b, `<option value="@losowe" selected>`+model.LevelServiceRandomLabel+`</option>`) ||
+		!strings.Contains(b, "poziom: <strong>"+model.LevelServiceRandomLabel+"</strong>") ||
+		!strings.Contains(b, `data-random="@losowe"`) {
+		t.Fatal("random mode not rendered")
+	}
+	js := string(assets["app.js"].body)
+	if !strings.Contains(js, "add(RANDOM, RANDOM_LABEL)") || !strings.Contains(js, "keep === RANDOM") {
+		t.Fatal("app.js does not offer the random mode")
 	}
 }

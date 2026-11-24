@@ -276,8 +276,9 @@ func (c *Client) Timeline(ctx context.Context, jwt, parkingID string, start time
 	q := params{{"ParkingId", parkingID}, {"Start", start.UTC().Format(timeLayout)}}
 	var r struct {
 		Entries []struct {
-			Day  string `json:"day"`
-			Free int    `json:"freePlacesCount"`
+			Day    string `json:"day"`
+			Free   int    `json:"freePlacesCount"`
+			Random string `json:"randomFreeSpotId"`
 		} `json:"entries"`
 	}
 	if err := c.do(ctx, "GET", "ParkingOffers/full-day-parking-offers-overview-timeline-for-specyfic-parking", q, jwt, nil, &r); err != nil {
@@ -289,7 +290,7 @@ func (c *Client) Timeline(ctx context.Context, jwt, parkingID string, start time
 		if err != nil {
 			return nil, fmt.Errorf("api: bad day %q: %w", e.Day, err)
 		}
-		out[i] = model.DayFree{Day: t.In(c.warsaw).Format("2006-01-02"), Free: e.Free}
+		out[i] = model.DayFree{Day: t.In(c.warsaw).Format("2006-01-02"), Free: e.Free, RandomSpotID: e.Random}
 	}
 	return out, nil
 }

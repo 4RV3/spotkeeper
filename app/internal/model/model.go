@@ -52,7 +52,18 @@ type Offers struct {
 type DayFree struct {
 	Day  string
 	Free int
+	// RandomSpotID is the free spot the service drew for that day
+	// (randomFreeSpotId); the mobile app books it. Empty with no free spot.
+	RandomSpotID string
 }
+
+// LevelServiceRandom is the User.Level value that books the spot drawn by
+// the service (DayFree.RandomSpotID), as the mobile app does, instead of
+// one SpotKeeper draws from the offers of a level.
+const LevelServiceRandom = "@losowe"
+
+// LevelServiceRandomLabel is how LevelServiceRandom is shown in the panel.
+const LevelServiceRandomLabel = "losowe miejsce z serwisu (jak w aplikacji)"
 
 // Parking is a parking the user can book, as listed by the service.
 type Parking struct {
