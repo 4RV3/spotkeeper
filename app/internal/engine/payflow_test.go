@@ -100,7 +100,8 @@ func TestContextCallsPrecedeReservation(t *testing.T) {
 	if got := strings.Join(a.events, ","); got != want {
 		t.Fatalf("events %s, want %s", got, want)
 	}
-	if len(sleeps) < 2 || sleeps[0] != 10*time.Minute-WarmLead || sleeps[1] != WarmLead {
+	// browser warm-up at -BrowserWarmLead, booking screen at -WarmLead
+	if len(sleeps) < 3 || sleeps[0] != 10*time.Minute-BrowserWarmLead || sleeps[1] != BrowserWarmLead-WarmLead || sleeps[2] != WarmLead {
 		t.Fatal(fmt.Sprint(sleeps))
 	}
 }

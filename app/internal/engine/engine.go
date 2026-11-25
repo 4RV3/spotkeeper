@@ -60,6 +60,15 @@ const (
 	tokenBackoff = time.Second
 	apiTries     = 5 // max tries for payment calls
 	apiRetryWait = time.Second
+	// BrowserWarmLead is how long before NotBefore one throwaway token is
+	// solved (for the target day's real verification URL) so the turnstile
+	// browser is warm for the first real token: a cold first solve was 2-4 s
+	// slower (logs of 2026-11-21 and 2026-11-25). It is skipped with less
+	// than browserWarmMin left and cut browserWarmStop before NotBefore, so
+	// it never holds the single turnstile worker at the release.
+	BrowserWarmLead = 30 * time.Second
+	browserWarmMin  = 20 * time.Second
+	browserWarmStop = 2 * time.Second
 	// WarmLead is how long before NotBefore BookingContext is sent. The run
 	// waits for it at most until warmMargin before NotBefore; calls still in
 	// flight then finish in the background (never cancelled at the release,
@@ -180,6 +189,15 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 // reserves with it.
 func (e *Engine) Run(ctx context.Context, job model.Job) model.Result {
 	st := &runStats{}
+	if wait := job.NotBefore.Add(-BrowserWarmLead).Sub(e.Now()); wait > 0 {
+		if err := e.Sleep(ctx, wait); err != nil {
+			return model.Result{Status: model.StatusCancelled}
+		}
+	}
+	if job.NotBefore.Sub(e.Now()) >= browserWarmMin && e.claims.Claim(warmKey, job.Day) {
+		// once per day for all sibling runs: they share the turnstile worker
+		go e.warmBrowser(ctx, job)
+	}
 	if cx, ok := e.api.(ContextAPI); ok {
 		if wait := job.NotBefore.Add(-WarmLead).Sub(e.Now()); wait > 0 {
 			if err := e.Sleep(ctx, wait); err != nil {
@@ -377,6 +395,34 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 	}
 	return model.Result{Status: model.StatusFailed, Attempts: reserves,
 		Err: fmt.Sprintf("Reservation failed after %d attempts", max)}
+}
+
+// warmKey is the Claims "day" under which the browser warm-up is claimed.
+const warmKey = "\x00browser-warm"
+
+// warmBrowser solves one throwaway token for the target day's verification
+// URL (offers listed before the release carry it) so the turnstile browser
+// is warm when the release comes. The token is never used; the attempt is
+// cut browserWarmStop before NotBefore.
+func (e *Engine) warmBrowser(ctx context.Context, job model.Job) {
+	// real clock (like the deadline): e.Now belongs to the run goroutine
+	wctx, cancel := context.WithDeadline(ctx, job.NotBefore.Add(-browserWarmStop))
+	defer cancel()
+	t0 := time.Now()
+	errText := ""
+	offers, err := e.api.Offers(wctx, job.JWT, job.ParkingID, job.Start, job.End)
+	switch {
+	case err != nil:
+		errText = "offers: " + shortErr(err)
+	case e.cfg.TurnstilePrefix == "" || !strings.HasPrefix(offers.TurnstileURL, e.cfg.TurnstilePrefix):
+		errText = "no verification URL"
+	default:
+		if _, err = e.tok.Token(wctx, offers.TurnstileURL, newRunID()+":warm"); err != nil {
+			errText = "token: " + shortErr(err)
+		}
+	}
+	e.logger().Info("browser_warm", "login", job.Login, "day", job.Day, "ok", errText == "",
+		"took_ms", ms(time.Since(t0)), "before_release_ms", ms(time.Until(job.NotBefore)), "err", errText)
 }
 
 // serviceRandom starts, for model.LevelServiceRandom, the timeline call that

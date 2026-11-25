@@ -16,10 +16,10 @@ import (
 )
 
 // startLead is how long before the release the per-user engines start. It
-// covers the engine's warm-up (engine.WarmLead): the mobile app's booking
-// screen calls, sent shortly before the release and bounded by it; the
-// reservation calls themselves wait for NotBefore.
-const startLead = 4 * time.Second
+// covers the engine's warm-ups: the turnstile browser warm-up
+// (engine.BrowserWarmLead) and the mobile app's booking screen calls
+// (engine.WarmLead); the reservation calls themselves wait for NotBefore.
+const startLead = 35 * time.Second
 
 // FutureStore is the persistence needed by the scheduler.
 type FutureStore interface {
