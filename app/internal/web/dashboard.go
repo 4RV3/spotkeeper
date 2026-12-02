@@ -22,6 +22,12 @@ const maxDayOffDays = 366
 
 var flashTexts = map[string]string{
 	"saved":           "Zapisano ustawienia.",
+	"mon_added":       "Dodano monitorowanie dnia. Gdy zwolni się miejsce, automat je zarezerwuje.",
+	"mon_removed":     "Usunięto monitorowanie dnia.",
+	"mon_bad":         "Nieprawidłowa data. Wybierz dzień z kalendarza.",
+	"mon_range":       "Monitorować można tylko dni od dziś, już otwarte do rezerwacji.",
+	"mon_early":       "Ten dzień nie jest jeszcze otwarty do rezerwacji — dodaj monitor po godzinie otwarcia.",
+	"mon_booked":      "Na ten dzień masz już opłaconą rezerwację.",
 	"off_added":       "Zapisano urlop. Automat pominie ten dzień.",
 	"off_removed":     "Usunięto urlop. Ten dzień wraca do harmonogramu automatu.",
 	"off_range":       "Urlop można zaznaczyć tylko na dni, których automat jeszcze nie rozpoczął (dalej niż zasięg rezerwacji, do roku naprzód).",
@@ -76,6 +82,11 @@ type calCell struct {
 	Status, Class string
 	// Past days only show their history.
 	Past bool
+	// Monitor marks a watched day (already open for booking): a freed spot is
+	// reserved at once. CanAdd/CanDel offer the monitor forms; Opens is the release
+	// time of the furthest day, which can be watched only after it opens.
+	Monitor, CanAdd, CanDel bool
+	Opens                   string
 	// Title is the full date for the tooltip ("1 listopada 2026").
 	Title string
 	// Off marks a weekend or Polish public holiday; Holiday is the holiday's name.
@@ -92,9 +103,10 @@ var monthGen = []string{"stycznia", "lutego", "marca", "kwietnia", "maja", "czer
 	"sierpnia", "września", "października", "listopada", "grudnia"}
 
 // monthCells builds the Monday-first grid of a YYYY-MM month. Past days show the
-// latest task status only; days the daily run has not reached yet show the schedule and
-// can be marked as days off. skipped reports days the run leaves out.
-func (s *Server) monthCells(u model.User, sched, daysOff map[string]bool, skipped func(string) bool, month string, now time.Time) []calCell {
+// latest task status only; days already open for booking (today .. lastBookedDay)
+// can be monitored for a freed spot; days the daily run has not reached yet show the
+// schedule and can be marked as days off. skipped reports days the run leaves out.
+func (s *Server) monthCells(u model.User, sched, activeMon, daysOff map[string]bool, skipped func(string) bool, month string, now time.Time) []calCell {
 	today := timeutil.Today(now)
 	first := month + "-01"
 	last := timeutil.AddDays(addMonths(month, 1)+"-01", -1)
@@ -116,7 +128,7 @@ func (s *Server) monthCells(u model.User, sched, daysOff map[string]bool, skippe
 	for day := first; day <= last; day = timeutil.AddDays(day, 1) {
 		wd := timeutil.Weekday(day)
 		c := calCell{Day: day, Num: atoi(day[8:]), WD: weekdayShort[wd-1], Today: day == today, Past: day < today,
-			Title: fmt.Sprintf("%d %s %s", atoi(day[8:]), monthGen[atoi(day[5:7])-1], day[:4])}
+			Monitor: activeMon[day], Title: fmt.Sprintf("%d %s %s", atoi(day[8:]), monthGen[atoi(day[5:7])-1], day[:4])}
 		c.Vacation = daysOff[day]
 		c.Auto = !c.Past && u.Active && sched[strconv.Itoa(wd)] && !skipped(day)
 		// a day off only matters where the 11:00 run would book (or to undo one)
@@ -125,10 +137,23 @@ func (s *Server) monthCells(u model.User, sched, daysOff map[string]bool, skippe
 		if c.Holiday != "" {
 			c.Title += " · " + c.Holiday
 		}
+		hasPaid := false
 		if t, ok := latest[day]; ok {
 			c.Status, c.Class = statusPL[t.Status], statusClass[t.Status]
 			if c.Status == "" {
 				c.Status = t.Status
+			}
+			hasPaid = t.Status == model.StatusPaid
+		}
+		if !c.Past {
+			switch {
+			case day <= lastDay:
+				c.CanAdd, c.CanDel = !c.Monitor && !hasPaid, c.Monitor
+			case day == timeutil.AddDays(lastDay, 1) && day == timeutil.AddDays(today, s.aheadDays()) && !c.Monitor:
+				// opens today at the release time
+				c.Opens = s.releaseTime()
+			case c.Monitor:
+				c.CanDel = true
 			}
 		}
 		cells = append(cells, c)
@@ -178,6 +203,8 @@ func init() {
 		mux.HandleFunc("GET /{$}", s.requireUser(s.dashboard))
 		mux.HandleFunc("POST /settings", s.requireUser(s.saveSettings))
 		mux.HandleFunc("GET /settings/levels", s.requireUser(s.levelsHandler))
+		mux.HandleFunc("POST /monitors", s.requireUser(s.addMonitor))
+		mux.HandleFunc("POST /monitors/delete", s.requireUser(s.deleteMonitor))
 		mux.HandleFunc("POST /daysoff", s.requireUser(s.addDayOff))
 		mux.HandleFunc("POST /daysoff/delete", s.requireUser(s.deleteDayOff))
 	}
@@ -241,6 +268,18 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		checked[strings.TrimSpace(d)] = true
 	}
 	tasks, _ := s.d.Store.ListTasks(login, 30)
+	now := s.d.Now()
+	today := timeutil.Today(now)
+	activeMon := map[string]bool{}
+	nMon := 0
+	if mons, err := s.d.Store.ListMonitors(login); err == nil {
+		for _, m := range mons {
+			if m.Active && m.Day >= today {
+				activeMon[m.Day] = true
+				nMon++
+			}
+		}
+	}
 	daysOff := map[string]bool{}
 	if ds, err := s.d.Store.ListDaysOff(login); err == nil {
 		for _, d := range ds {
@@ -251,8 +290,6 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	skipped := func(day string) bool {
 		return daysOff[day] || (u.SkipHolidays && timeutil.Holiday(day) != "")
 	}
-	now := s.d.Now()
-	today := timeutil.Today(now)
 	tv := make([]taskView, 0, len(tasks))
 	var paid, bad, booked int
 	nearest := ""
@@ -286,7 +323,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	month, prevMonth, nextMonth := s.calMonth(login, r.URL.Query().Get("m"), today)
 	app, _ := s.d.Store.AppSettings()
 	noParking := app.ParkingID == ""
-	cells := s.monthCells(u, checked, daysOff, skipped, month, now)
+	cells := s.monthCells(u, checked, activeMon, daysOff, skipped, month, now)
 	if noParking {
 		for i := range cells {
 			cells[i].Auto = false
@@ -299,7 +336,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	var flashOK, flashErr string
 	msg := r.URL.Query().Get("msg")
 	switch msg {
-	case "saved", "off_added", "off_removed":
+	case "saved", "off_added", "off_removed", "mon_added", "mon_removed":
 		flashOK = flashTexts[msg]
 	default:
 		flashErr = flashTexts[msg]
@@ -326,6 +363,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"NTasks":           len(tasks),
 		"Booked":           booked,
 		"Nearest":          nearest,
+		"Monitors":         nMon,
 		"FlashOK":          flashOK,
 		"FlashErr":         flashErr,
 		"Release":          s.releaseTime(),
@@ -452,6 +490,65 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 func validDay(day string) bool {
 	t, err := time.Parse("2006-01-02", day)
 	return err == nil && t.Format("2006-01-02") == day
+}
+
+// addMonitor watches a day already open for booking (today .. lastBookedDay): the
+// monitor reserves the first spot that frees up on it.
+func (s *Server) addMonitor(w http.ResponseWriter, r *http.Request, login string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	day := strings.TrimSpace(r.PostFormValue("day"))
+	if !validDay(day) {
+		redirectMsg(w, r, "mon_bad")
+		return
+	}
+	now := s.d.Now()
+	today := timeutil.Today(now)
+	last := s.lastBookedDay(now)
+	if day < today || day > timeutil.AddDays(last, 1) {
+		redirectMsg(w, r, "mon_range")
+		return
+	}
+	if day > last {
+		redirectMsg(w, r, "mon_early")
+		return
+	}
+	if t, err := s.d.Store.GetTask(login, day, model.KindFuture); err == nil && t.Status == model.StatusPaid {
+		redirectMsg(w, r, "mon_booked")
+		return
+	}
+	if t, err := s.d.Store.GetTask(login, day, model.KindPast); err == nil && t.Status == model.StatusPaid {
+		redirectMsg(w, r, "mon_booked")
+		return
+	}
+	if err := s.d.Store.AddMonitor(login, day); err != nil {
+		slog.Error("add monitor", "login", login, "err", err)
+		redirectMsg(w, r, "error")
+		return
+	}
+	redirectMsg(w, r, "mon_added")
+}
+
+func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request, login string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	day := strings.TrimSpace(r.PostFormValue("day"))
+	if !validDay(day) {
+		redirectMsg(w, r, "mon_bad")
+		return
+	}
+	if err := s.d.Store.RemoveMonitor(login, day); err != nil {
+		slog.Error("remove monitor", "login", login, "err", err)
+		redirectMsg(w, r, "error")
+		return
+	}
+	redirectMsg(w, r, "mon_removed")
 }
 
 // addDayOff marks a day off. Only days the daily run has not reached yet (after the

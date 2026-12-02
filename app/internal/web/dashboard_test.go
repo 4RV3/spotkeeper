@@ -18,7 +18,32 @@ type dStore struct {
 	users    map[string]model.User
 	tasks    []model.Task
 	off      map[string]map[string]bool
+	mons     map[string]bool // day -> active
 	settings store.AppSettings
+}
+
+func (f *dStore) AddMonitor(_, d string) error {
+	if f.mons == nil {
+		f.mons = map[string]bool{}
+	}
+	f.mons[d] = true
+	return nil
+}
+func (f *dStore) RemoveMonitor(_, d string) error { delete(f.mons, d); return nil }
+func (f *dStore) ListMonitors(l string) ([]model.Monitor, error) {
+	var out []model.Monitor
+	for d, a := range f.mons {
+		out = append(out, model.Monitor{Login: l, Day: d, Active: a})
+	}
+	return out, nil
+}
+func (f *dStore) GetTask(l, d, k string) (model.Task, error) {
+	for _, t := range f.tasks {
+		if t.Day == d && t.Kind == k {
+			return t, nil
+		}
+	}
+	return model.Task{}, model.ErrNotFound
 }
 
 func (f *dStore) UpsertUser(u model.User) error { f.users[u.Login] = u; return nil }
@@ -185,7 +210,7 @@ func TestRemovedRoutes404(t *testing.T) {
 	e := newDEnv(t)
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/register"}, {"POST", "/register"}, {"GET", "/admin"}, {"POST", "/admin/act"}, {"GET", "/sw.js"},
-		{"POST", "/monitors"}, {"POST", "/monitors/delete"}, {"POST", "/push/subscribe"}, {"POST", "/push/unsubscribe"},
+		{"POST", "/push/subscribe"}, {"POST", "/push/unsubscribe"},
 		{"POST", "/push/test"}, {"POST", "/telegram/unlink"}, {"POST", "/telegram/notify"}, {"POST", "/news/seen"},
 		{"POST", "/onboarding/done"}, {"POST", "/account/delete"},
 	} {
@@ -201,7 +226,7 @@ func TestRemovedRoutes404(t *testing.T) {
 		}
 	}
 	b := get(e, "/")
-	for _, gone := range []string{"Telegram", "monitor", "Monitor", "push", "news", "data-tour", "Przewodnik", "Usuń konto", "/admin"} {
+	for _, gone := range []string{"Telegram", "push", "news", "data-tour", "Przewodnik", "Usuń konto", "/admin"} {
 		if strings.Contains(b, gone) {
 			t.Errorf("dashboard still mentions %q", gone)
 		}
@@ -345,8 +370,8 @@ func TestCalendarCells(t *testing.T) {
 	if !strings.Contains(c26, "badge auto") || !strings.Contains(c26, "pill paid") || strings.Contains(c26, "<form") {
 		t.Fatal(c26)
 	}
-	c27 := cell("2026-10-27") // Tuesday, not scheduled, failed
-	if strings.Contains(c27, "badge auto") || !strings.Contains(c27, "pill failed") || strings.Contains(c27, "<form") {
+	c27 := cell("2026-10-27") // Tuesday, not scheduled, failed: already open, so it can be monitored
+	if strings.Contains(c27, "badge auto") || !strings.Contains(c27, "pill failed") || !strings.Contains(c27, `action="/monitors"`) {
 		t.Fatal(c27)
 	}
 	if c28 := cell("2026-10-28"); !strings.Contains(c28, "pill unconfirmed") || !strings.Contains(c28, "badge auto") {

@@ -167,7 +167,8 @@ W karcie **Ustawienia** uzupełnij po kolei:
 7. **Aktywne.** Włącznik automatu. Po pierwszym uruchomieniu jest włączony.
 8. **Pomijaj święta.** Gdy włączone, w polskie dni ustawowo wolne automat nie rezerwuje.
 9. **Urlopy.** W kalendarzu kliknij „+ urlop" na dniu, który ma zostać pominięty (usuwasz kliknięciem „× urlop"). Przycisk jest tylko na dniach, które automat by zarezerwował i których rezerwacja jeszcze się nie otworzyła (do roku naprzód).
-10. **Zaawansowane.** Ręczny identyfikator parkingu (patrz wyżej) i **Adres IP** płatności. Puste pole oznacza wykrycie automatyczne (usługa z `PUBLIC_IP_URL`, domyślnie api.ipify.org). Wpisuj tylko adres IPv4, jeśli go znasz.
+10. **Monitor zwolnionych miejsc.** Na dniach już otwartych do rezerwacji (od dziś do najdalszego otwartego dnia) w kalendarzu jest przycisk „+ monitor". SpotKeeper co minutę sprawdza wolne miejsca na monitorowane dni i gdy któreś się zwolni, od razu je rezerwuje (na dowolnym poziomie) i płaci; potem monitor się wyłącza. Nieudana próba wydłuża odstęp (od 1 do 30 minut), a po 10 nieudanych z rzędu monitor się wyłącza. Najdalszy dzień otwiera się o godzinie otwarcia rezerwacji (etykieta „od GG:MM"). „× monitor" przestaje obserwować dzień. W historii takie rezerwacje mają typ „bieżący".
+11. **Zaawansowane.** Ręczny identyfikator parkingu (patrz wyżej) i **Adres IP** płatności. Puste pole oznacza wykrycie automatyczne (usługa z `PUBLIC_IP_URL`, domyślnie api.ipify.org). Wpisuj tylko adres IPv4, jeśli go znasz.
 
 Kliknij **Zapisz**. Na górze pojawi się „Zapisano ustawienia." Zmiany działają od razu, bez restartu. Przy błędzie (np. zły format godziny albo GUID) zobaczysz komunikat i nic się nie zapisze.
 

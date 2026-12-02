@@ -196,3 +196,53 @@ func TestGracefulShutdown(t *testing.T) {
 		t.Fatal("slow")
 	}
 }
+
+// A watched day with a free spot is reserved and paid by the monitor, which then
+// stops watching it.
+func TestE2EMonitorReservation(t *testing.T) {
+	pc, ts := fakeService(t), fakeTurnstile(t)
+	cfg, err := config.Load(envFunc(testEnv(t, pc.URL, ts.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := build(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.store.Close()
+	set, _ := a.store.AppSettings()
+	set.ParkingID = "11111111-2222-3333-4444-555555555555"
+	if err := a.store.SaveAppSettings(set); err != nil {
+		t.Fatal(err)
+	}
+	login := "jan.kowalski@example.com"
+	if err := a.store.UpsertUser(model.User{Login: login, Plate: "WX12345", Level: "nadziemny", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	// the fake service reports free spots for the current UTC day only
+	now := time.Now()
+	day := timeutil.Today(now)
+	if day != now.UTC().Format("2006-01-02") {
+		t.Skip("Warsaw and UTC dates differ around midnight")
+	}
+	if err := a.store.AddMonitor(login, day); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := a.monitor.Tick(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	a.monitor.Wait()
+	tk, err := a.store.GetTask(login, day, model.KindPast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status != model.StatusPaid || tk.SpotID != "spot1" || tk.PaymentID != "pay1" {
+		t.Fatalf("task: %+v", tk)
+	}
+	if act, _ := a.store.ActiveMonitors(day, day); len(act) != 0 {
+		t.Fatalf("monitor still active after the reservation: %+v", act)
+	}
+}

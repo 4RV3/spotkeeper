@@ -27,6 +27,7 @@ import (
 	"spotkeeper/internal/future"
 	"spotkeeper/internal/logging"
 	"spotkeeper/internal/model"
+	"spotkeeper/internal/monitor"
 	"spotkeeper/internal/publicip"
 	"spotkeeper/internal/sessionkey"
 	"spotkeeper/internal/store"
@@ -50,6 +51,7 @@ type app struct {
 	cfg      config.Config
 	store    *store.Store
 	future   *future.Future
+	monitor  *monitor.Monitor
 	followup *followup.Followup
 	handler  http.Handler
 	// settings-backed values the loops read (exposed for tests)
@@ -57,6 +59,9 @@ type app struct {
 	amount      func() float64
 	parkingID   func() string
 }
+
+// monitorInterval is how often watched days are checked for a freed spot.
+var monitorInterval = time.Minute
 
 // logNotifier reports every reservation result to the log.
 type logNotifier struct{}
@@ -140,6 +145,14 @@ func build(cfg config.Config) (*app, error) {
 		AheadDays:   store.DefaultAheadDays,
 		AheadFunc:   func() int { return settings().AheadDays },
 	})
+	// Days already open for booking that the user watches: availability is polled
+	// every minute and a freed spot is reserved at once, on any level.
+	mon := monitor.NewMonitor(st, prep, pc, eng, results, monitor.MonitorConfig{
+		Interval:    monitorInterval,
+		ParkingFunc: parkingID,
+		AheadDays:   store.DefaultAheadDays,
+		AheadFunc:   func() int { return settings().AheadDays },
+	})
 	runCheck := func(ctx context.Context, progress func(int, string, bool, check.Step)) []check.Step {
 		return check.Run(ctx, check.Deps{
 			User:     func() (model.User, error) { return st.GetUser(cfg.Login) },
@@ -181,7 +194,7 @@ func build(cfg config.Config) (*app, error) {
 			return runCheck(ctx, p)
 		},
 	})
-	return &app{cfg: cfg, store: st, future: fut, followup: fu, handler: h,
+	return &app{cfg: cfg, store: st, future: fut, monitor: mon, followup: fu, handler: h,
 		releaseTime: releaseTime, amount: amount, parkingID: parkingID}, nil
 }
 
@@ -232,6 +245,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	}
 	a.followup.Run(loopCtx) // before the loops: results must see the bound ctx
 	loop("future", a.future.Loop)
+	loop("monitor", a.monitor.Loop)
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -255,6 +269,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		result = err
 	}
 	wg.Wait()
+	a.monitor.Wait()
 	a.followup.Wait()
 	return result
 }

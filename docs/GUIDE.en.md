@@ -169,7 +169,8 @@ In the **Ustawienia** card fill in, in order:
 7. **Active.** The automation switch. It is on after the first start.
 8. **Skip holidays** ("Pomijaj święta"). When on, the automation does not book on Polish public holidays.
 9. **Days off.** In the calendar click "+ urlop" on a day to skip it (click "× urlop" to remove it). The button appears only on days the automation would book and whose booking has not opened yet (up to a year ahead).
-10. **Advanced.** The manual parking identifier (see above) and the payment **IP address**. Empty means automatic detection (the service from `PUBLIC_IP_URL`, api.ipify.org by default). Enter an IPv4 address only if you know it.
+10. **Freed-spot monitor.** Days already open for booking (today up to the furthest open day) have a "+ monitor" button in the calendar. SpotKeeper checks free spots on watched days every minute and when one frees up it books it at once (any level) and pays; the monitor then switches off. A failed attempt lengthens the wait (1 to 30 minutes) and 10 failures in a row switch the monitor off. The furthest day opens at the booking opening time ("od HH:MM" label). "× monitor" stops watching the day. Such bookings show the type "bieżący" in the history.
+11. **Advanced.** The manual parking identifier (see above) and the payment **IP address**. Empty means automatic detection (the service from `PUBLIC_IP_URL`, api.ipify.org by default). Enter an IPv4 address only if you know it.
 
 Click **Zapisz** (Save). "Zapisano ustawienia." appears at the top. Changes apply immediately, no restart needed. On an error (e.g. a bad time format or GUID) you get a message and nothing is saved.
 

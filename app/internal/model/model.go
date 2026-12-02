@@ -114,6 +114,13 @@ type User struct {
 	SkipHolidays bool
 }
 
+// Monitor is a day already open for booking that is watched for a freed spot.
+type Monitor struct {
+	Login  string
+	Day    string
+	Active bool
+}
+
 // Task is a scheduled reservation or payment task.
 type Task struct {
 	Login         string

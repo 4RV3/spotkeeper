@@ -94,7 +94,7 @@ h3{font-size:.9rem;color:var(--muted);font-weight:600}
 .stan-count{margin-top:6px;font-size:1.05rem;color:var(--muted)}
 .stan-count strong{color:var(--accent-t);font-variant-numeric:tabular-nums}
 .kpi-sub{color:var(--muted);font-size:.88rem;margin-top:4px}
-.stan-stats{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);margin:0;padding-left:var(--s3);border-left:1px solid var(--border)}
+.stan-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--s2);margin:0;padding-left:var(--s3);border-left:1px solid var(--border)}
 .stat dt{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.8rem;font-weight:600}
 .stat dt .ic{width:16px;height:16px}
 .stat dd{margin:2px 0;font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums}
@@ -151,6 +151,7 @@ details[open]>summary::before{transform:rotate(90deg)}
 .pill.cancelled,.pill.skipped{background:rgba(var(--grey-rgb),.16);color:var(--muted)}
 .badge.auto{background:rgba(var(--accent-rgb),.2);color:var(--accent-t)}
 .badge.vac{background:rgba(var(--crimson-rgb),.18);color:var(--red-t)}
+.badge.monitor{background:rgba(var(--amber-rgb),.2);color:var(--amber-t)}
 .badge{padding:1px 8px;border-radius:6px;font-size:.72rem}
 .mk{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}
 
@@ -192,6 +193,9 @@ a.cal-nav-btn:hover{border-color:var(--accent-h);color:#fff}
 .cell .pill.failed{background:var(--crimson)}
 .cell .badge.auto{background:var(--accent-h)}
 .cell .badge.vac{background:var(--crimson)}
+.cell .badge.monitor{background:var(--amber)}
+.opens{align-self:flex-start;font-size:.7rem;padding:1px 6px;border:1px dashed var(--border);border-radius:6px;color:var(--muted);white-space:nowrap}
+@media (max-width:600px){.opens{font-size:.6rem;padding:1px 3px}}
 .cell form{margin:0;margin-top:auto}
 .mini{font:inherit;font-size:.72rem;min-height:28px;padding:2px 8px;border:1px dashed var(--border2);background:transparent;color:var(--muted);border-radius:6px;cursor:pointer;transition:all var(--ease)}
 .mini:hover{color:var(--text);border-color:var(--accent-h)}

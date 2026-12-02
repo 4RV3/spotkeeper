@@ -24,6 +24,8 @@
 {{else}}<dd>—</dd><small>Brak danych.</small>{{end}}</div>
 <div class="stat"><dt>{{icon "cal"}}Zarezerwowane dni</dt><dd>{{.Booked}}</dd>
 <small>{{if .Nearest}}najbliższy: <strong>{{.Nearest}}</strong>{{else}}brak nadchodzących{{end}}</small></div>
+<div class="stat"><dt>{{icon "eye"}}Monitorowane dni</dt><dd>{{.Monitors}}</dd>
+<small>czekają na zwolnione miejsce</small></div>
 </dl>
 </section>
 
@@ -45,9 +47,13 @@
 {{if .Holiday}}<span class="hol">{{.Holiday}}</span>{{end}}
 <div class="badges">
 {{if .Auto}}<span class="badge auto" title="auto">{{mark "auto"}}<span class="lbl">auto</span></span>{{end}}
+{{if .Monitor}}<span class="badge monitor" title="monitor">{{mark "monitor"}}<span class="lbl">monitor</span></span>{{end}}
 {{if .Vacation}}<span class="badge vac" title="urlop">{{mark "vac"}}<span class="lbl">urlop</span></span>{{end}}
 {{if .Status}}<span class="pill {{.Class}}" title="{{.Status}}">{{mark .Class}}<span class="lbl">{{.Status}}</span></span>{{end}}
 </div>
+{{if .CanAdd}}<form method="post" action="/monitors"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini" title="Monitoruj {{.Day}}: zarezerwuj pierwsze zwolnione miejsce" aria-label="Dodaj monitor dla {{.Day}}"><span class="mini-full">+ monitor</span><span class="mini-ic" aria-hidden="true">{{mark "monitor"}}</span></button></form>{{end}}
+{{if .CanDel}}<form method="post" action="/monitors/delete"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini danger" title="Usuń monitor dla {{.Day}}" aria-label="Usuń monitor dla {{.Day}}"><span class="mini-full">× monitor</span><span class="mini-ic" aria-hidden="true">×</span></button></form>{{end}}
+{{if .Opens}}<span class="opens" title="Ten dzień otworzy się do rezerwacji dziś o {{.Opens}} — wtedy dodasz monitor">od {{.Opens}}</span>{{end}}
 {{if .CanVac}}{{if .Vacation}}<form method="post" action="/daysoff/delete"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini danger" title="Usuń urlop {{.Day}}" aria-label="Usuń urlop {{.Day}}"><span class="mini-full">× urlop</span><span class="mini-ic" aria-hidden="true">×</span></button></form>{{else}}<form method="post" action="/daysoff"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini" title="Oznacz urlop {{.Day}}" aria-label="Oznacz urlop {{.Day}}"><span class="mini-full">+ urlop</span><span class="mini-ic" aria-hidden="true">{{mark "vac"}}</span></button></form>{{end}}{{end}}
 </div>
 {{end}}{{end}}
@@ -61,6 +67,7 @@
 <li><span class="cell sample-tile past legend-past" aria-hidden="true"><span class="num">3</span></span><span>dzień, który już minął</span></li>
 <li><span class="cell sample-tile off legend-off" aria-hidden="true"><span class="num">7</span></span><span>dzień wolny — weekend lub święto (nazwa w kratce), przekreślony numer</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge auto">{{mark "auto"}}<span class="lbl">auto</span></span></span></span><span>rezerwacja automatyczna o {{.Release}} (zaplanowana: kropka i pasek z lewej), poziom: <strong>{{if .LevelSel}}{{.LevelSel}}{{else}}dowolny{{end}}</strong></span></li>
+<li><span class="cell sample-tile"><span class="badges"><span class="badge monitor">{{mark "monitor"}}<span class="lbl">monitor</span></span></span></span><span>monitor: dzień już otwarty do rezerwacji, obserwowany co minutę — pierwsze zwolnione miejsce (dowolny poziom) zostanie od razu zarezerwowane i opłacone</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge vac">{{mark "vac"}}<span class="lbl">urlop</span></span></span></span><span>urlop: automat pominie ten dzień</span></li>
 </ul>
 </div>
