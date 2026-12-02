@@ -277,6 +277,14 @@ table.tasks{width:100%;border-collapse:collapse}
 .theme-toggle .i-light,.theme-toggle .i-dark{display:none}
 html[data-theme=light] .theme-toggle .i-sys,html[data-theme=dark] .theme-toggle .i-sys{display:none}
 html[data-theme=light] .theme-toggle .i-light,html[data-theme=dark] .theme-toggle .i-dark{display:block}
+/* background lightning */
+canvas.storm{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;mix-blend-mode:screen}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]) canvas.storm{mix-blend-mode:multiply;opacity:.55}}
+:root[data-theme=light] canvas.storm{mix-blend-mode:multiply;opacity:.55}
+.storm-flash{position:fixed;inset:0;pointer-events:none;z-index:50;opacity:0;background:radial-gradient(ellipse at 50% 0,rgba(255,30,45,.16),rgba(200,0,25,.07) 60%,rgba(120,0,15,.03))}
+.storm-toggle .i-off{display:none}
+.storm-off .storm-toggle .i-off{display:block}
+.storm-toggle[aria-pressed=true]{color:#e0323c;border-color:rgba(224,50,60,.45)}
 .btn.primary:active{background:var(--accent-p);border-color:var(--accent-p)}
 
 /* live check */

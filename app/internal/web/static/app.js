@@ -46,6 +46,117 @@
     });
   })();
 
+  // Red lightning in the background: a branching bolt and a red glow every
+  // 8–25 s. On by default (off with prefers-reduced-motion); the topbar button
+  // switches it and the choice is kept like the theme. At most two flashes per
+  // strike, so it stays well under the 3-flashes-per-second limit.
+  (function () {
+    var btn = document.getElementById('storm-toggle');
+    if (!btn) return;
+    var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function get() {
+      try { var v = localStorage.getItem('storm'); if (v === 'on' || v === 'off') return v === 'on'; } catch (e) { /* ignore */ }
+      return !reduced;
+    }
+    var canvas, ctx, flash, timer = 0, raf = 0, on = false;
+    function size() {
+      if (!canvas) return;
+      var d = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(innerWidth * d); canvas.height = Math.round(innerHeight * d);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+    function ensure() {
+      if (canvas) return;
+      canvas = document.createElement('canvas');
+      canvas.className = 'storm';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.insertBefore(canvas, document.body.firstChild);
+      // a faint red veil over the whole page, so a strike shows on the cards too
+      flash = document.createElement('div');
+      flash.className = 'storm-flash';
+      flash.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(flash);
+      ctx = canvas.getContext('2d');
+      size();
+      window.addEventListener('resize', size);
+    }
+    function rnd(a, b) { return a + Math.random() * (b - a); }
+    // jagged path from (x, y) downwards, with side branches
+    function bolt(x, y, len, angle, width, depth, out) {
+      var pts = [[x, y]], steps = Math.max(6, Math.round(len / 18));
+      for (var i = 0; i < steps; i++) {
+        angle += rnd(-0.45, 0.45);
+        angle = Math.max(Math.PI * 0.2, Math.min(Math.PI * 0.8, angle));
+        var seg = len / steps * rnd(0.6, 1.4);
+        x += Math.cos(angle) * seg; y += Math.sin(angle) * seg;
+        pts.push([x, y]);
+        if (depth < 2 && Math.random() < 0.12) {
+          bolt(x, y, len * rnd(0.25, 0.5), angle + (Math.random() < 0.5 ? -1 : 1) * rnd(0.4, 0.9), width * 0.55, depth + 1, out);
+        }
+      }
+      out.push({ pts: pts, w: width });
+      return out;
+    }
+    function draw(paths, glowX, a) {
+      var w = innerWidth, h = innerHeight;
+      ctx.clearRect(0, 0, w, h);
+      flash.style.opacity = a > 0 ? String(a) : '0';
+      if (a <= 0) return;
+      var g = ctx.createRadialGradient(glowX, h * 0.15, 0, glowX, h * 0.15, Math.max(w, h) * 0.9);
+      g.addColorStop(0, 'rgba(255,40,50,' + (0.32 * a) + ')');
+      g.addColorStop(0.5, 'rgba(160,0,20,' + (0.14 * a) + ')');
+      g.addColorStop(1, 'rgba(60,0,10,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      paths.forEach(function (p) {
+        ctx.beginPath();
+        ctx.moveTo(p.pts[0][0], p.pts[0][1]);
+        for (var i = 1; i < p.pts.length; i++) ctx.lineTo(p.pts[i][0], p.pts[i][1]);
+        ctx.shadowColor = 'rgba(255,30,40,' + a + ')'; ctx.shadowBlur = 24;
+        ctx.strokeStyle = 'rgba(255,60,60,' + (0.85 * a) + ')'; ctx.lineWidth = p.w * 2.2; ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(255,225,225,' + a + ')'; ctx.lineWidth = Math.max(1, p.w * 0.7); ctx.stroke();
+      });
+    }
+    function strike() {
+      if (!on || document.hidden) return schedule();
+      var w = innerWidth, h = innerHeight, x = rnd(w * 0.1, w * 0.9);
+      var paths = bolt(x, -10, h * rnd(0.55, 0.95), Math.PI / 2 + rnd(-0.3, 0.3), rnd(2, 3.5), 0, []);
+      var t0 = performance.now();
+      // flash, dip, second flash, fade out (~900 ms)
+      function frame(t) {
+        var e = t - t0, a;
+        if (e < 70) a = 1;
+        else if (e < 150) a = 0.15;
+        else if (e < 230) a = 0.9;
+        else a = Math.max(0, 0.9 * (1 - (e - 230) / 650));
+        draw(paths, x, on ? a : 0);
+        if (on && a > 0) raf = requestAnimationFrame(frame); else { draw(paths, x, 0); schedule(); }
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (on) timer = setTimeout(strike, rnd(8000, 25000));
+    }
+    function apply(v) {
+      on = v;
+      document.documentElement.classList.toggle('storm-off', !v);
+      btn.setAttribute('aria-pressed', v ? 'true' : 'false');
+      var label = 'Pioruny w tle: ' + (v ? 'włączone' : 'wyłączone');
+      btn.setAttribute('aria-label', label + (v ? ' (wyłącz)' : ' (włącz)'));
+      btn.setAttribute('title', label);
+      cancelAnimationFrame(raf); clearTimeout(timer);
+      if (v) { ensure(); timer = setTimeout(strike, 1500); } else if (canvas) { ctx.clearRect(0, 0, innerWidth, innerHeight); flash.style.opacity = '0'; }
+    }
+    apply(get());
+    btn.addEventListener('click', function () {
+      var next = !on;
+      try { localStorage.setItem('storm', next ? 'on' : 'off'); } catch (e) { /* ignore */ }
+      apply(next);
+    });
+  })();
+
   // Level control: the options come from the chosen parking (/settings/levels).
   (function () {
     var parking = document.getElementById('parking_id');
