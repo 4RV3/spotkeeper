@@ -23,6 +23,43 @@ var plan = Plan{EverySec: 60, JitterPct: 20, Windows: []Window{
 	{From: "22:00", To: "06:00", EverySec: 600, JitterPct: 0},
 }}
 
+// With windows the monitor checks only inside them.
+func TestOpen(t *testing.T) {
+	for hm, want := range map[string]bool{"06:59": false, "07:00": true, "09:30": false, "12:00": false, "22:00": true, "03:00": true} {
+		if got := plan.Open(at(hm)); got != want {
+			t.Errorf("%s: open %v", hm, got)
+		}
+	}
+	if !(Plan{EverySec: 60}).Open(at("03:00")) {
+		t.Error("a plan without windows is always open")
+	}
+}
+
+// Closed: look again within a minute, or right at the window start.
+func TestNextClosed(t *testing.T) {
+	if d := plan.Next(at("12:00"), fixed(0.5)); d != ClosedRecheck {
+		t.Errorf("closed wait %v", d)
+	}
+	if d := plan.Next(at("06:59").Add(20*time.Second), fixed(0.5)); d != 40*time.Second {
+		t.Errorf("wait to the window start %v", d)
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	for hm, want := range map[string]string{
+		"08:00": "okno 07:00–09:30: sprawdzanie co ~20 s ±25%",
+		"23:00": "okno 22:00–06:00: sprawdzanie co ~600 s",
+		"12:00": "poza oknami czasowymi: monitor nie sprawdza, następne okno o 22:00",
+	} {
+		if got := plan.Describe(at(hm)); got != want {
+			t.Errorf("%s: %q", hm, got)
+		}
+	}
+	if got := (Plan{EverySec: 60, JitterPct: 20}).Describe(at("12:00")); got != "sprawdzanie przez całą dobę co ~60 s ±20%" {
+		t.Error(got)
+	}
+}
+
 func TestActive(t *testing.T) {
 	for hm, want := range map[string]int{
 		"06:59": 60, "07:00": 20, "09:29": 20, "09:30": 60, "21:59": 60, "22:00": 600, "23:59": 600, "00:00": 600, "05:59": 600, "06:00": 60,
@@ -35,6 +72,7 @@ func TestActive(t *testing.T) {
 
 func TestNextJitterBounds(t *testing.T) {
 	now := at("12:00")
+	plan := Plan{EverySec: 60, JitterPct: 20}
 	if d := plan.Next(now, fixed(0)); d != 48*time.Second {
 		t.Errorf("low %v", d)
 	}
@@ -53,13 +91,13 @@ func TestNextFloor(t *testing.T) {
 	}
 }
 
-// A slow night interval is cut so the faster morning window starts on time.
+// A wait inside a window is cut at the window end.
 func TestNextCutAtBoundary(t *testing.T) {
 	if d := plan.Next(at("05:58"), fixed(0.5)); d != 2*time.Minute {
 		t.Fatalf("wait %v, want 2m (until 06:00)", d)
 	}
-	if d := plan.Next(at("06:59").Add(30*time.Second), fixed(0.5)); d != 30*time.Second {
-		t.Fatalf("wait %v, want 30s (until 07:00)", d)
+	if d := plan.Next(at("09:29").Add(50*time.Second), fixed(0.5)); d != 10*time.Second {
+		t.Fatalf("wait %v, want 10s (until 09:30)", d)
 	}
 }
 

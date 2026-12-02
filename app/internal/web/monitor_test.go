@@ -108,3 +108,27 @@ func cellOf(t *testing.T, b, day string) string {
 	}
 	return b[i : i+1+j]
 }
+
+func TestMonitorLogTab(t *testing.T) {
+	e := monEnv(t)
+	b := get(e, "/")
+	if !strings.Contains(b, `id="panel-monlog"`) || !strings.Contains(b, "Brak wpisów") {
+		t.Fatal("empty monitor log tab missing")
+	}
+	e.do("POST", "/monitors", url.Values{"day": {"2026-10-31"}})
+	at := time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC)
+	e.st.events = append([]model.MonitorEvent{{At: at, LastAt: at.Add(65 * time.Minute), Count: 12, Level: "info", Text: "Sprawdzono wolne miejsca — 31.10: 0"}}, e.st.events...)
+	b = get(e, "/")
+	for _, want := range []string{
+		`class="ml-info"`, "Dodano monitor dnia 31.10.2026",
+		"Sprawdzono wolne miejsca — 31.10: 0", "×12 · 11:00–12:05", "24.10 12:05:00",
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("monitor log lacks %q", want)
+		}
+	}
+	e.do("POST", "/monitors/delete", url.Values{"day": {"2026-10-31"}})
+	if !strings.Contains(get(e, "/"), "Usunięto monitor dnia 31.10.2026") {
+		t.Error("removal not logged")
+	}
+}

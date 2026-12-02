@@ -341,3 +341,20 @@ html[data-theme=light] .theme-toggle .i-light,html[data-theme=dark] .theme-toggl
 .win-row input{min-width:0;margin:0;padding:8px 6px;font-size:15px;text-align:center}
 .win-row .win-del{min-height:40px}
 .win-add{margin-top:var(--s1)}
+
+/* activity tabs + monitor log */
+.tabs{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:.85rem;padding:6px 12px;min-height:36px;border:1px solid var(--border);background:transparent;color:var(--muted);border-radius:999px;cursor:pointer}
+.tabs button[aria-selected=true]{background:rgba(var(--accent-rgb),.18);color:var(--accent-t);border-color:transparent;font-weight:600}
+.has-tabs .tab-title,.has-tabs .tab-fallback{display:none}
+.has-tabs .tab-panel[hidden]{display:none}
+.tab-fallback{display:flex;align-items:center;gap:6px;margin-top:var(--s3)}
+.monlog{list-style:none;margin:0;padding:0;max-height:32rem;overflow:auto;font-size:.88rem}
+.monlog li{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:7px 8px;border-bottom:1px solid var(--border);border-left:3px solid var(--grey)}
+.monlog time{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ml-text{overflow-wrap:anywhere}
+.ml-count{color:var(--muted);font-size:.8rem;white-space:nowrap}
+.monlog .ml-ok{border-left-color:var(--green)}
+.monlog .ml-warn{border-left-color:var(--orange)}
+.monlog .ml-error{border-left-color:var(--crimson)}
+@media (max-width:600px){.monlog li{grid-template-columns:1fr;gap:2px}}

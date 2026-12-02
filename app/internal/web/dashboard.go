@@ -366,6 +366,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"Booked":           booked,
 		"Nearest":          nearest,
 		"Monitors":         nMon,
+		"MonLog":           s.monitorLog(),
 		"FlashOK":          flashOK,
 		"FlashErr":         flashErr,
 		"Release":          s.releaseTime(),
@@ -594,6 +595,7 @@ func (s *Server) addMonitor(w http.ResponseWriter, r *http.Request, login string
 		redirectMsg(w, r, "error")
 		return
 	}
+	s.monitorEvent("info", "Dodano monitor dnia "+timeutil.FormatPLDate(day))
 	redirectMsg(w, r, "mon_added")
 }
 
@@ -613,7 +615,45 @@ func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request, login str
 		redirectMsg(w, r, "error")
 		return
 	}
+	s.monitorEvent("info", "Usunięto monitor dnia "+timeutil.FormatPLDate(day))
 	redirectMsg(w, r, "mon_removed")
+}
+
+func (s *Server) monitorEvent(level, text string) {
+	if err := s.d.Store.AddMonitorEvent(s.d.Now(), level, text); err != nil {
+		slog.Warn("monitor_event_save", "err", err.Error())
+	}
+}
+
+// monLogLimit is how many monitor log lines the panel shows.
+const monLogLimit = 200
+
+type monLogView struct {
+	Time, Day, Level, Text string
+	Count                  int
+	Range                  string // "10:02–11:05" for merged repeats
+}
+
+// monitorLog renders the newest monitor log lines (Warsaw time).
+func (s *Server) monitorLog() []monLogView {
+	ev, err := s.d.Store.ListMonitorEvents(monLogLimit)
+	if err != nil {
+		slog.Warn("monitor_log_read", "err", err.Error())
+		return nil
+	}
+	out := make([]monLogView, 0, len(ev))
+	for _, e := range ev {
+		at, last := e.At.In(timeutil.Warsaw), e.LastAt.In(timeutil.Warsaw)
+		v := monLogView{Time: last.Format("15:04:05"), Day: last.Format("02.01"), Level: e.Level, Text: e.Text, Count: e.Count}
+		if e.Count > 1 {
+			v.Range = at.Format("15:04") + "–" + last.Format("15:04")
+			if at.Format("02.01") != v.Day {
+				v.Range = at.Format("02.01 15:04") + "–" + last.Format("02.01 15:04")
+			}
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // addDayOff marks a day off. Only days the daily run has not reached yet (after the

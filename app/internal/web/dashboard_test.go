@@ -20,6 +20,7 @@ type dStore struct {
 	tasks    []model.Task
 	off      map[string]map[string]bool
 	mons     map[string]bool // day -> active
+	events   []model.MonitorEvent
 	settings store.AppSettings
 }
 
@@ -38,6 +39,11 @@ func (f *dStore) ListMonitors(l string) ([]model.Monitor, error) {
 	}
 	return out, nil
 }
+func (f *dStore) AddMonitorEvent(at time.Time, level, text string) error {
+	f.events = append([]model.MonitorEvent{{At: at, LastAt: at, Count: 1, Level: level, Text: text}}, f.events...)
+	return nil
+}
+func (f *dStore) ListMonitorEvents(int) ([]model.MonitorEvent, error) { return f.events, nil }
 func (f *dStore) GetTask(l, d, k string) (model.Task, error) {
 	for _, t := range f.tasks {
 		if t.Day == d && t.Kind == k {

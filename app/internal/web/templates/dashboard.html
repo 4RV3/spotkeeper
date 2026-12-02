@@ -87,13 +87,27 @@
 </details>
 </section>
 
-<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje">
-<div class="card-head">{{icon "list"}}<h2>Ostatnie rezerwacje</h2></div>
+<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje i logi monitora">
+<div class="card-head">{{icon "list"}}<h2 class="tab-title">Ostatnie rezerwacje</h2>
+<div class="tabs" role="tablist" aria-label="Widok" hidden>
+<button type="button" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="true" data-tab="tasks">Ostatnie rezerwacje</button>
+<button type="button" role="tab" id="tab-monlog" aria-controls="panel-monlog" aria-selected="false" data-tab="monlog">Logi monitora</button>
+</div></div>
+<div id="panel-tasks" class="tab-panel" role="tabpanel" aria-labelledby="tab-tasks">
 {{if .Tasks}}<table class="tasks">
 <thead><tr><th>Dzień</th><th>Typ</th><th>Status</th><th>Próby</th><th>Miejsce</th><th>Szczegóły</th></tr></thead>
 <tbody>
 {{range .Tasks}}<tr><td data-label="Dzień">{{.Day}}</td><td data-label="Typ">{{.Kind}}</td><td data-label="Status"><span class="pill {{.Class}}">{{.Status}}</span></td><td data-label="Próby">{{.Attempts}}</td><td data-label="Miejsce">{{if .Spot}}{{.Spot}}{{else}}—{{end}}</td><td data-label="Szczegóły">{{.Detail}}</td></tr>
 {{end}}</tbody></table>{{else}}<p class="muted">Brak rezerwacji.</p>{{end}}
+</div>
+<div id="panel-monlog" class="tab-panel" role="tabpanel" aria-labelledby="tab-monlog">
+<h3 class="tab-fallback">{{icon "eye"}}Logi monitora</h3>
+{{if .MonLog}}<ol class="monlog">
+{{range .MonLog}}<li class="ml-{{.Level}}"><time>{{.Day}} {{.Time}}</time><span class="ml-text">{{.Text}}{{if gt .Count 1}} <span class="ml-count" title="powtórzone {{.Count}} razy, {{.Range}}">×{{.Count}} · {{.Range}}</span>{{end}}</span></li>
+{{end}}</ol>
+<p class="muted hint">Najnowsze na górze, ostatnie 200 wpisów. Powtarzające się wpisy są łączone (×N i zakres godzin).</p>
+{{else}}<p class="muted">Brak wpisów. Logi pojawią się, gdy dodasz monitor dnia w kalendarzu.</p>{{end}}
+</div>
 </section>
 </div>
 
@@ -136,9 +150,9 @@
 <label for="mon_jitter">Rozrzut (±%)</label>
 <input type="number" id="mon_jitter" name="mon_jitter" value="{{.App.MonitorPlan.JitterPct}}" min="0" max="50" step="1" inputmode="numeric">
 </div>
-<p class="muted hint">Każde kolejne sprawdzenie wypada losowo w granicach rozrzutu, np. 60 s ±20% to od 48 do 72 s.</p>
+<p class="muted hint">Każde kolejne sprawdzenie wypada losowo w granicach rozrzutu, np. 60 s ±20% to od 48 do 72 s. Te wartości działają przez całą dobę, ale tylko wtedy, gdy nie ma żadnego okna czasowego.</p>
 <fieldset class="mon-windows" data-max="{{.MaxWindows}}">
-<legend>Okna czasowe (nadpisują powyższe)</legend>
+<legend>Okna czasowe (monitor sprawdza tylko w nich)</legend>
 <div class="win-head" aria-hidden="true"><span>Od</span><span>Do</span><span>Co (s)</span><span>±%</span><span></span></div>
 {{range $i, $w := .WinRows}}<div class="win-row">
 <input type="text" name="win_from" value="{{$w.From}}" placeholder="--:--" maxlength="5" aria-label="Okno {{add $i 1}}: od">
@@ -149,7 +163,7 @@
 </div>
 {{end}}<button type="button" class="mini win-add" hidden>+ dodaj okno</button>
 </fieldset>
-<p class="muted hint">Np. 07:00–09:30 co 20 s rano i 22:00–06:00 co 600 s w nocy. Okno może przechodzić przez północ; liczy się pierwsze pasujące. Pusty wiersz jest pomijany.</p>
+<p class="muted hint">Gdy dodasz choć jedno okno, monitor sprawdza wyłącznie w oknach, a poza nimi nie wysyła żadnych zapytań. Np. 07:00–09:30 co 20 s i 16:00–18:00 co 60 s. Okno może przechodzić przez północ; liczy się pierwsze pasujące. Pusty wiersz jest pomijany.</p>
 <p id="mon-preview" class="muted hint" data-now="{{.NowHMS}}" aria-live="polite"></p>
 <details><summary>Zaawansowane</summary>
 <label for="ip">Adres IP</label>

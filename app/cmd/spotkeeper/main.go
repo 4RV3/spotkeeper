@@ -156,6 +156,16 @@ func build(cfg config.Config) (*app, error) {
 		Delay: func(now time.Time) time.Duration {
 			return settings().MonitorPlan.Next(now, rand.Float64)
 		},
+		// with time windows the monitor checks only inside them
+		Gate: func(now time.Time) (bool, string) {
+			p := settings().MonitorPlan
+			return p.Open(now), p.Describe(now)
+		},
+		Events: func(at time.Time, level, text string) {
+			if err := st.AddMonitorEvent(at, level, text); err != nil {
+				slog.Warn("monitor_event_save", "err", err.Error())
+			}
+		},
 	})
 	runCheck := func(ctx context.Context, progress func(int, string, bool, check.Step)) []check.Step {
 		return check.Run(ctx, check.Deps{

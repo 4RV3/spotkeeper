@@ -23,7 +23,7 @@ const (
 	DefaultJitter = 20
 )
 
-// Window overrides the base interval between From and To (HH:MM, Europe/Warsaw).
+// Window is a daily period of checks between From and To (HH:MM, Europe/Warsaw).
 // To earlier than From wraps past midnight (22:00–06:00).
 type Window struct {
 	From      string `json:"from"`
@@ -32,7 +32,9 @@ type Window struct {
 	JitterPct int    `json:"jitter"`
 }
 
-// Plan is the monitor's check cadence. The first window containing the moment wins.
+// Plan is the monitor's check cadence. Without windows it checks all day at the base
+// rate; with windows it checks only inside them (the first one containing the moment
+// wins) and the base rate is not used.
 type Plan struct {
 	EverySec  int      `json:"every"`
 	JitterPct int      `json:"jitter"`
@@ -112,6 +114,42 @@ func (w Window) contains(m int) bool {
 	return m >= f || m < t // wraps past midnight
 }
 
+// Open reports whether checks run at now: always without windows, else only
+// inside one.
+func (p Plan) Open(now time.Time) bool {
+	if len(p.Windows) == 0 {
+		return true
+	}
+	_, _, w := p.Active(now)
+	return w != nil
+}
+
+// ClosedRecheck is how often a closed plan is looked at again, so that a settings
+// change or a window start is noticed without polling the service.
+const ClosedRecheck = time.Minute
+
+// Describe is a short Polish note of what applies at now, for the monitor log.
+func (p Plan) Describe(now time.Time) string {
+	if len(p.Windows) == 0 {
+		return fmt.Sprintf("sprawdzanie przez całą dobę co ~%d s%s", p.EverySec, pct(p.JitterPct))
+	}
+	if every, jitter, w := p.Active(now); w != nil {
+		return fmt.Sprintf("okno %s–%s: sprawdzanie co ~%d s%s", w.From, w.To, every, pct(jitter))
+	}
+	next := ""
+	if b := p.nextBoundary(now); !b.IsZero() {
+		next = ", następne okno o " + b.In(timeutil.Warsaw).Format("15:04")
+	}
+	return "poza oknami czasowymi: monitor nie sprawdza" + next
+}
+
+func pct(j int) string {
+	if j == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" ±%d%%", j)
+}
+
 // Active returns the rate in force at now and the window giving it (nil: base).
 func (p Plan) Active(now time.Time) (every, jitter int, w *Window) {
 	l := now.In(timeutil.Warsaw)
@@ -145,8 +183,16 @@ func (p Plan) nextBoundary(now time.Time) time.Time {
 
 // Next is the wait after a check started at now: the active interval scaled by
 // 1±jitter (rnd returns [0,1)), at least MinEverySec, and cut at the next window
-// boundary so a faster window starts on time.
+// boundary so a window starts and ends on time. Outside all windows it is the time
+// to the next window start, at most ClosedRecheck.
 func (p Plan) Next(now time.Time, rnd func() float64) time.Duration {
+	if !p.Open(now) {
+		d := ClosedRecheck
+		if b := p.nextBoundary(now); !b.IsZero() && b.Sub(now) < d {
+			d = max(b.Sub(now), time.Second)
+		}
+		return d
+	}
 	every, jitter, _ := p.Active(now)
 	f := 1 + float64(jitter)/100*(2*rnd()-1)
 	d := time.Duration(float64(every) * f * float64(time.Second)).Round(time.Second)

@@ -60,6 +60,12 @@ type MonitorConfig struct {
 	// Delay, if set, gives the wait after a check started at now (the user's
 	// cadence: interval, jitter, time windows) and replaces Interval.
 	Delay func(now time.Time) time.Duration
+	// Gate, if set, says whether checks run at now (the user's time windows) and
+	// a note of what applies; a closed gate makes a tick skip polling.
+	Gate func(now time.Time) (open bool, note string)
+	// Events, if set, receives the monitor log shown in the panel (level is
+	// "info", "ok", "warn" or "error").
+	Events func(at time.Time, level, text string)
 	// RetryAfter is the wait after the first failed attempt of a login|day
 	// (default 60 s); it doubles with every
 	// further failure in a row, up to RetryMax (default 30 min).
@@ -107,6 +113,35 @@ type Monitor struct {
 	errMu      sync.Mutex
 	lastErr    string
 	lastErrLog time.Time
+
+	noteMu   sync.Mutex
+	lastNote string
+}
+
+// event writes one line of the panel's monitor log.
+func (m *Monitor) event(level, format string, args ...any) {
+	if m.cfg.Events != nil {
+		m.cfg.Events(time.Now(), level, fmt.Sprintf(format, args...))
+	}
+}
+
+// shortDay renders 2026-12-17 as 17.12.
+func shortDay(day string) string {
+	if len(day) != 10 {
+		return day
+	}
+	return day[8:] + "." + day[5:7]
+}
+
+// gateNote logs the cadence note when it changes (window opens or closes, settings).
+func (m *Monitor) gateNote(note string) {
+	m.noteMu.Lock()
+	changed := note != m.lastNote
+	m.lastNote = note
+	m.noteMu.Unlock()
+	if changed && note != "" {
+		m.event("info", "%s", strings.ToUpper(note[:1])+note[1:])
+	}
 }
 
 func (m *Monitor) logger() *slog.Logger {
@@ -251,6 +286,16 @@ func (m *Monitor) Tick(ctx context.Context, now time.Time) error {
 	st := &tickStats{}
 	err := m.tick(ctx, now, st)
 	m.record(now, st, err)
+	if err != nil && ctx.Err() == nil {
+		m.event("error", "Błąd sprawdzania dostępności: %s", err.Error())
+	} else if err == nil && st.calls > 0 {
+		days := make([]string, 0, len(st.free))
+		for day, n := range st.free {
+			days = append(days, fmt.Sprintf("%s: %d", shortDay(day), n))
+		}
+		sort.Strings(days)
+		m.event("info", "Sprawdzono wolne miejsca — %s", strings.Join(days, ", "))
+	}
 	return err
 }
 
@@ -259,6 +304,7 @@ type tickStats struct {
 	monitors int
 	calls    int
 	free     map[string]int // monitored day -> free places (absent when unknown)
+	closed   bool           // outside the user's time windows: nothing polled
 }
 
 func (m *Monitor) tick(ctx context.Context, now time.Time, stats *tickStats) error {
@@ -273,6 +319,14 @@ func (m *Monitor) tick(ctx context.Context, now time.Time, stats *tickStats) err
 	stats.monitors = len(mons)
 	if len(mons) == 0 {
 		return nil
+	}
+	if m.cfg.Gate != nil {
+		open, note := m.cfg.Gate(now)
+		m.gateNote(note)
+		if !open {
+			stats.closed = true
+			return nil
+		}
 	}
 	parkingID := m.parkingID()
 	if parkingID == "" {
@@ -366,6 +420,7 @@ func (m *Monitor) tick(ctx context.Context, now time.Time, stats *tickStats) err
 	}
 	for day, n := range launched {
 		m.logger().Info("monitor_free_day", "day", day, "free", free[day], "launched", n)
+		m.event("info", "%s: jest wolne miejsce (wolnych: %d) — próba rezerwacji", shortDay(day), free[day])
 	}
 	return firstErr
 }
@@ -415,6 +470,11 @@ func (m *Monitor) attempt(ctx context.Context, mo model.Monitor, now time.Time, 
 		if err := m.st.SetMonitorActive(mo.Login, mo.Day, false); err != nil {
 			slog.Error("monitor deactivate", "err", err)
 		}
+		if r.Status == model.StatusPaid {
+			m.event("ok", "%s: zarezerwowano i opłacono miejsce %s — monitor wyłączony", shortDay(mo.Day), r.SpotID)
+		} else {
+			m.event("warn", "%s: zarezerwowano miejsce %s, płatność niepotwierdzona (sprawdzę ponownie) — monitor wyłączony", shortDay(mo.Day), r.SpotID)
+		}
 		m.n.Result(ctx, mo.Login, mo.Day, r)
 		return
 	}
@@ -436,6 +496,7 @@ func (m *Monitor) attempt(ctx context.Context, mo model.Monitor, now time.Time, 
 		r.Err += " — monitor wyłączony"
 		r.Note = "monitor off" // completes "Masz już rezerwację, monitor off."
 		m.logger().Warn("monitor_already_booked", "login", mo.Login, "day", mo.Day)
+		m.event("warn", "%s: masz już rezerwację na ten dzień — monitor wyłączony", shortDay(mo.Day))
 		m.saveTask(mo, r)
 		m.n.Result(ctx, mo.Login, mo.Day, r)
 		return
@@ -461,12 +522,14 @@ func (m *Monitor) attempt(ctx context.Context, mo model.Monitor, now time.Time, 
 		}
 		r.Err = fmt.Sprintf("monitor wyłączony po %d nieudanych próbach — dodaj go ponownie w kalendarzu. Ostatni błąd: %s", n, reason)
 		r.GaveUp, r.MaxTries, r.Reason = true, n, reason
+		m.event("error", "%s: %s", shortDay(mo.Day), r.Err)
 		m.logger().Warn("monitor_gave_up", "login", mo.Login, "day", mo.Day, "failures", n, "err", reason)
 	} else {
 		// count the wait from the end of this attempt (a run can take minutes)
 		release(now.Add(time.Since(start) + delay))
 		r.Err = fmt.Sprintf("próba %d/%d nieudana, kolejna za %s. Powód: %s", n, max, plDuration(delay), reason)
 		r.Attempt, r.MaxTries, r.RetryIn, r.Reason = n, max, delay, reason
+		m.event("warn", "%s: %s", shortDay(mo.Day), r.Err)
 		m.logger().Warn("monitor_retry_scheduled", "login", mo.Login, "day", mo.Day,
 			"failures", n, "retry_in_s", int(delay.Seconds()), "err", reason)
 	}
@@ -589,6 +652,9 @@ func (m *Monitor) record(now time.Time, st *tickStats, err error) {
 		from, to int
 	}
 	var changes []change
+	if st.closed {
+		return // nothing polled: no summary, no availability change
+	}
 	m.statsMu.Lock()
 	if m.lastFree == nil {
 		m.lastFree = map[string]int{}
@@ -629,6 +695,7 @@ func (m *Monitor) record(now time.Time, st *tickStats, err error) {
 
 	for _, c := range changes {
 		m.logger().Info("monitor_availability_changed", "day", c.day, "from", c.from, "to", c.to)
+		m.event("info", "%s: liczba wolnych miejsc %d → %d", shortDay(c.day), c.from, c.to)
 	}
 	if due {
 		m.logger().Info("monitor_check", attrs...)

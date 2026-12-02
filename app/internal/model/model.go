@@ -121,6 +121,15 @@ type Monitor struct {
 	Active bool
 }
 
+// MonitorEvent is one line of the monitor log shown in the panel. Repeats of the
+// latest line are merged: Count grows and LastAt moves.
+type MonitorEvent struct {
+	At, LastAt time.Time
+	Count      int
+	Level      string // "info", "ok", "warn", "error"
+	Text       string
+}
+
 // Task is a scheduled reservation or payment task.
 type Task struct {
 	Login         string

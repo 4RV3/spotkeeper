@@ -109,8 +109,8 @@
   })();
 
   // Monitor cadence: add/remove window rows and preview the next checks. Mirrors
-  // cadence.Plan.Next (Go): first matching window wins, jitter, 10 s floor, a wait
-  // cut at the next window boundary.
+  // cadence.Plan (Go): with windows checks run only inside them (first match wins),
+  // jitter, 10 s floor, a wait cut at the next window boundary.
   (function () {
     var out = document.getElementById('mon-preview');
     var every = document.getElementById('mon_every');
@@ -163,6 +163,22 @@
       for (var i = 0; i < p.windows.length; i++) if (inWin(p.windows[i], m)) return p.windows[i];
       return null;
     }
+    // seconds from sec to the next window start or end
+    function toBoundary(p, sec) {
+      var best = Infinity;
+      p.windows.forEach(function (x) {
+        [x.from, x.to].forEach(function (hm) {
+          var gap = (mins(hm) * 60 - sec % 86400 + 86400) % 86400 || 86400;
+          if (gap < best) best = gap;
+        });
+      });
+      return best;
+    }
+    // the next moment a check runs at or after sec
+    function nextCheck(p, sec) {
+      if (!p.windows.length || active(p, sec)) return sec;
+      return sec + toBoundary(p, sec);
+    }
     function next(p, sec) {
       var w = active(p, sec), e = w ? w.every : p.every, j = w ? w.jitter : p.jitter;
       var d = Math.max(10, Math.round(e * (1 + j / 100 * (2 * Math.random() - 1))));
@@ -184,12 +200,15 @@
     function update() {
       var p = plan();
       if (typeof p === 'string') { out.textContent = p; return; }
-      var w = active(p, start);
-      var e = w ? w.every : p.every, j = w ? w.jitter : p.jitter;
-      var txt = 'Teraz (' + hms(start).slice(0, 5) + '): co ~' + e + ' s' + (j ? ' ±' + j + '%' : '') +
-        (w ? ' (okno ' + w.from + '–' + w.to + ')' : ' (interwał bazowy)') + '. Przykładowe kolejne sprawdzenia: ';
-      var t = start, ts = [];
-      for (var i = 0; i < 5; i++) { t += next(p, t); ts.push(hms(t)); }
+      var w = active(p, start), now = hms(start).slice(0, 5), txt;
+      if (!p.windows.length) txt = 'Bez okien: sprawdzanie przez całą dobę co ~' + p.every + ' s' + (p.jitter ? ' ±' + p.jitter + '%' : '') + '.';
+      else if (w) txt = 'Teraz (' + now + ') trwa okno ' + w.from + '–' + w.to + ': co ~' + w.every + ' s' + (w.jitter ? ' ±' + w.jitter + '%' : '') + '.';
+      else txt = 'Teraz (' + now + ') jest poza oknami: monitor nie sprawdza.';
+      txt += ' Przykładowe kolejne sprawdzenia: ';
+      var t = nextCheck(p, start), ts = [];
+      function label(x) { return hms(x) + (Math.floor(x / 86400) > Math.floor(start / 86400) ? ' (jutro)' : ''); }
+      if (t !== start) ts.push(label(t));
+      while (ts.length < 5) { t = nextCheck(p, t + next(p, t)); ts.push(label(t)); }
       out.textContent = txt + ts.join(', ') + '. Sprawdzanie działa tylko, gdy jest jakiś monitorowany dzień.';
     }
     box.addEventListener('input', function () { syncAdd(); update(); });
@@ -348,6 +367,33 @@
   tick();
   setInterval(tick, 30000);
 
+  // Activity tabs: "Ostatnie rezerwacje" / "Logi monitora". Without JS both lists
+  // show one under the other. The choice survives the auto-refresh and reloads.
+  function applyTabs() {
+    var sec = document.getElementById('activity');
+    if (!sec) return;
+    var tabs = sec.querySelector('.tabs');
+    if (!tabs) return;
+    var cur = 'tasks';
+    try { cur = sessionStorage.getItem('sk-tab') || 'tasks'; } catch (e) { /* private mode */ }
+    tabs.hidden = false;
+    sec.classList.add('has-tabs');
+    tabs.querySelectorAll('[data-tab]').forEach(function (b) {
+      var on = b.getAttribute('data-tab') === cur;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+      var panel = document.getElementById(b.getAttribute('aria-controls'));
+      if (panel) panel.hidden = !on;
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('#activity [data-tab]') : null;
+    if (!b) return;
+    try { sessionStorage.setItem('sk-tab', b.getAttribute('data-tab')); } catch (err) { /* ignore */ }
+    applyTabs();
+  });
+  applyTabs();
+
   // Auto-refresh of the dashboard sections.
   var IDS = ['kpis', 'calendar', 'activity'];
   var busy = false;
@@ -370,6 +416,7 @@
           var fresh = doc.getElementById(id), cur = document.getElementById(id);
           if (fresh && cur) cur.replaceWith(document.importNode(fresh, true));
         });
+        applyTabs();
         tick();
       })
       .catch(function () { /* keep the current view */ })
