@@ -108,6 +108,96 @@
     load(level.getAttribute('data-current') || '');
   })();
 
+  // Monitor cadence: add/remove window rows and preview the next checks. Mirrors
+  // cadence.Plan.Next (Go): first matching window wins, jitter, 10 s floor, a wait
+  // cut at the next window boundary.
+  (function () {
+    var out = document.getElementById('mon-preview');
+    var every = document.getElementById('mon_every');
+    var jitter = document.getElementById('mon_jitter');
+    var box = document.querySelector('.mon-windows');
+    if (!out || !every || !jitter || !box) return;
+    var add = box.querySelector('.win-add');
+    var max = parseInt(box.getAttribute('data-max'), 10) || 6;
+    var hmRe = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    function rows() { return Array.prototype.slice.call(box.querySelectorAll('.win-row')); }
+    function blank(r) { return Array.prototype.every.call(r.querySelectorAll('input'), function (i) { return i.value.trim() === ''; }); }
+    function syncAdd() {
+      var rs = rows();
+      add.hidden = rs.length >= max || rs.some(blank);
+    }
+    add.addEventListener('click', function () {
+      var rs = rows(), r = rs[rs.length - 1].cloneNode(true);
+      r.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+      rs[rs.length - 1].after(r);
+      syncAdd(); update();
+      r.querySelector('input').focus();
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('.win-del');
+      if (!b) return;
+      var r = b.closest('.win-row');
+      if (rows().length > 1) r.remove(); else r.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+      syncAdd(); update();
+    });
+    function int(v, def) { v = v.trim(); if (v === '') return def; return /^[0-9]+$/.test(v) ? parseInt(v, 10) : NaN; }
+    function rateOK(e, j) { return e >= 10 && e <= 3600 && j >= 0 && j <= 50; }
+    function mins(hm) { return +hm.slice(0, 2) * 60 + +hm.slice(3); }
+    function plan() {
+      var p = { every: int(every.value, NaN), jitter: int(jitter.value, 0), windows: [] };
+      if (!rateOK(p.every, p.jitter)) return 'Interwał: od 10 do 3600 s, rozrzut: od 0 do 50%.';
+      var err = '';
+      rows().forEach(function (r, i) {
+        if (err || blank(r)) return;
+        var v = r.querySelectorAll('input');
+        var w = { from: v[0].value.trim(), to: v[1].value.trim(), every: int(v[2].value, NaN), jitter: int(v[3].value, 0) };
+        if (!hmRe.test(w.from) || !hmRe.test(w.to) || w.from === w.to) { err = 'Okno ' + (i + 1) + ': godziny w formacie GG:MM, początek różny od końca.'; return; }
+        if (!rateOK(w.every, w.jitter)) { err = 'Okno ' + (i + 1) + ': co ile od 10 do 3600 s, rozrzut od 0 do 50%.'; return; }
+        p.windows.push(w);
+      });
+      return err || p;
+    }
+    function inWin(w, m) { var f = mins(w.from), t = mins(w.to); return f < t ? (m >= f && m < t) : (m >= f || m < t); }
+    function active(p, sec) {
+      var m = Math.floor(sec / 60) % 1440;
+      for (var i = 0; i < p.windows.length; i++) if (inWin(p.windows[i], m)) return p.windows[i];
+      return null;
+    }
+    function next(p, sec) {
+      var w = active(p, sec), e = w ? w.every : p.every, j = w ? w.jitter : p.jitter;
+      var d = Math.max(10, Math.round(e * (1 + j / 100 * (2 * Math.random() - 1))));
+      p.windows.forEach(function (x) {
+        [x.from, x.to].forEach(function (hm) {
+          var b = mins(hm) * 60, cur = sec % 86400, gap = (b - cur + 86400) % 86400 || 86400;
+          if (gap < d) d = Math.max(1, gap);
+        });
+      });
+      return d;
+    }
+    function hms(sec) {
+      sec = ((sec % 86400) + 86400) % 86400;
+      var f = function (n) { return ('0' + n).slice(-2); };
+      return f(Math.floor(sec / 3600)) + ':' + f(Math.floor(sec / 60) % 60) + ':' + f(sec % 60);
+    }
+    var n0 = (out.getAttribute('data-now') || '00:00:00').split(':');
+    var start = +n0[0] * 3600 + +n0[1] * 60 + +n0[2];
+    function update() {
+      var p = plan();
+      if (typeof p === 'string') { out.textContent = p; return; }
+      var w = active(p, start);
+      var e = w ? w.every : p.every, j = w ? w.jitter : p.jitter;
+      var txt = 'Teraz (' + hms(start).slice(0, 5) + '): co ~' + e + ' s' + (j ? ' ±' + j + '%' : '') +
+        (w ? ' (okno ' + w.from + '–' + w.to + ')' : ' (interwał bazowy)') + '. Przykładowe kolejne sprawdzenia: ';
+      var t = start, ts = [];
+      for (var i = 0; i < 5; i++) { t += next(p, t); ts.push(hms(t)); }
+      out.textContent = txt + ts.join(', ') + '. Sprawdzanie działa tylko, gdy jest jakiś monitorowany dzień.';
+    }
+    box.addEventListener('input', function () { syncAdd(); update(); });
+    [every, jitter].forEach(function (el) { el.addEventListener('input', update); });
+    syncAdd();
+    update();
+  })();
+
   // Reservation range preview: which day the next release would book.
   (function () {
     var out = document.getElementById('ahead-preview');

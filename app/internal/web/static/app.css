@@ -105,7 +105,7 @@ h3{font-size:.9rem;color:var(--muted);font-weight:600}
 .form>label:first-child{margin-top:0}
 .form h3{margin-top:var(--s3);padding-bottom:6px;border-bottom:1px solid var(--border)}
 .form h3:first-child{margin-top:0}
-input[type=text],input[type=password],input[type=email],select{width:100%;min-height:44px;padding:10px 12px;font:inherit;font-size:16px;color:var(--text);background:var(--input-bg);border:1px solid var(--border2);border-radius:var(--radius-s);transition:border-color var(--ease),box-shadow var(--ease)}
+input[type=text],input[type=password],input[type=email],input[type=number],select{width:100%;min-height:44px;padding:10px 12px;font:inherit;font-size:16px;color:var(--text);background:var(--input-bg);border:1px solid var(--border2);border-radius:var(--radius-s);transition:border-color var(--ease),box-shadow var(--ease)}
 input:hover{border-color:var(--border2)}
 input:focus{outline:none;border-color:var(--accent-h);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.3)}
 ::placeholder{color:var(--muted);opacity:.8}
@@ -328,3 +328,16 @@ html[data-theme=light] .theme-toggle .i-light,html[data-theme=dark] .theme-toggl
 .center-text{text-align:center}
 .st-help{font-size:.85rem;margin-left:4px}
 @media (max-width:600px){.help-link{padding:0 6px}}
+
+/* monitor cadence */
+.mon-rate{display:grid;grid-template-columns:1fr 1fr;column-gap:var(--s2)}
+.mon-rate label:nth-of-type(1){grid-column:1;grid-row:1}.mon-rate label:nth-of-type(2){grid-column:2;grid-row:1}
+.mon-rate input:nth-of-type(1){grid-column:1;grid-row:2}.mon-rate input:nth-of-type(2){grid-column:2;grid-row:2}
+.mon-windows{border:1px solid var(--border);border-radius:8px;padding:var(--s1) var(--s2) var(--s2);margin:var(--s2) 0 0;min-width:0}
+.mon-windows legend{font-size:.85rem;color:var(--muted);padding:0 4px}
+.win-head,.win-row{display:grid;grid-template-columns:1fr 1fr 1fr .8fr auto;gap:6px;align-items:center}
+.win-head{font-size:.72rem;color:var(--muted)}
+.win-row{margin-top:6px}
+.win-row input{min-width:0;margin:0;padding:8px 6px;font-size:15px;text-align:center}
+.win-row .win-del{min-height:40px}
+.win-add{margin-top:var(--s1)}

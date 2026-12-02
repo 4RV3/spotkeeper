@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,5 +69,22 @@ func TestAheadFuncSetsRange(t *testing.T) {
 	}
 	if r.to != "2026-10-31" {
 		t.Fatalf("range ends %s, want 2026-10-31", r.to)
+	}
+}
+
+// The loop waits as long as Delay says, asking again before every wait.
+func TestLoopUsesDelay(t *testing.T) {
+	f := &fake{}
+	var calls atomic.Int32
+	m := NewMonitor(f, f, f, f, f, MonitorConfig{Interval: time.Hour, ParkingID: "p",
+		Delay: func(time.Time) time.Duration { calls.Add(1); return 5 * time.Millisecond }})
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_ = m.Loop(ctx)
+	if n := calls.Load(); n < 5 {
+		t.Fatalf("Delay asked %d times in 200 ms with 5 ms waits", n)
+	}
+	if m.callTimeout() != 10*time.Second {
+		t.Fatal("call timeout with a cadence")
 	}
 }

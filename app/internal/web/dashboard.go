@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"spotkeeper/internal/cadence"
 	"spotkeeper/internal/model"
 	"spotkeeper/internal/store"
 	"spotkeeper/internal/timeutil"
@@ -37,6 +38,7 @@ var flashTexts = map[string]string{
 	"invalid_release": "Nieprawidłowa godzina (format GG:MM).",
 	"invalid_ahead":   "Zasięg rezerwacji musi być liczbą dni od 1 do 90.",
 	"invalid_amount":  "Kwota musi być większa od 0 i nie większa niż 1000 zł.",
+	"invalid_monitor": "Nie zapisano ustawień monitora: interwał od 10 do 3600 s, rozrzut od 0 do 50%, okna w formacie GG:MM (początek różny od końca, najwyżej 6 okien).",
 	"error":           "Wystąpił błąd. Spróbuj ponownie.",
 }
 
@@ -369,6 +371,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"Release":          s.releaseTime(),
 		"NowDay":           today,
 		"NowHM":            now.In(timeutil.Warsaw).Format("15:04"),
+		"NowHMS":           now.In(timeutil.Warsaw).Format("15:04:05"),
+		"WinRows":          winRows(app.MonitorPlan),
+		"MaxWindows":       cadence.MaxWindows,
 		"App":              app,
 		"Amount":           strconv.FormatFloat(app.PaymentAmount, 'f', -1, 64),
 		"NoParking":        noParking,
@@ -379,6 +384,16 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"LevelRandomLabel": model.LevelServiceRandomLabel,
 	}
 	s.render(w, http.StatusOK, "dashboard.html", data)
+}
+
+// winRows are the window rows of the settings form: the stored windows plus a
+// blank one for adding (when there is room).
+func winRows(p cadence.Plan) []cadence.Window {
+	rows := append([]cadence.Window(nil), p.Windows...)
+	if len(rows) < cadence.MaxWindows {
+		rows = append(rows, cadence.Window{})
+	}
+	return rows
 }
 
 // levelLabel is how a stored level is shown ("" = any level).
@@ -456,6 +471,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 		}
 		app.AheadDays = n
 	}
+	if r.PostForm.Has("mon_every") {
+		p, ok := parsePlan(r.PostForm)
+		if !ok {
+			redirectMsg(w, r, "invalid_monitor")
+			return
+		}
+		app.MonitorPlan = p
+	}
 	if r.PostForm.Has("amount") {
 		a, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(r.PostForm.Get("amount")), ",", "."), 64)
 		if err != nil || math.IsNaN(a) || !(a > 0 && a <= 1000) {
@@ -485,6 +508,48 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 		return
 	}
 	redirectMsg(w, r, "saved")
+}
+
+// parsePlan reads the monitor cadence fields: mon_every and mon_jitter, plus
+// parallel win_from/win_to/win_every/win_jitter rows; a row left blank is dropped.
+func parsePlan(f url.Values) (cadence.Plan, bool) {
+	num := func(v string, def int) (int, bool) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return def, true
+		}
+		n, err := strconv.Atoi(v)
+		return n, err == nil
+	}
+	var p cadence.Plan
+	var ok1, ok2 bool
+	p.EverySec, ok1 = num(f.Get("mon_every"), -1)
+	p.JitterPct, ok2 = num(f.Get("mon_jitter"), 0)
+	if !ok1 || !ok2 {
+		return p, false
+	}
+	from, to, every, jitter := f["win_from"], f["win_to"], f["win_every"], f["win_jitter"]
+	at := func(xs []string, i int) string {
+		if i < len(xs) {
+			return strings.TrimSpace(xs[i])
+		}
+		return ""
+	}
+	for i := range max(len(from), len(to), len(every), len(jitter)) {
+		w := cadence.Window{From: at(from, i), To: at(to, i)}
+		e, j := at(every, i), at(jitter, i)
+		if w.From == "" && w.To == "" && e == "" && j == "" {
+			continue
+		}
+		var okE, okJ bool
+		w.EverySec, okE = num(e, -1)
+		w.JitterPct, okJ = num(j, 0)
+		if !okE || !okJ {
+			return p, false
+		}
+		p.Windows = append(p.Windows, w)
+	}
+	return p, p.Validate() == nil
 }
 
 func validDay(day string) bool {

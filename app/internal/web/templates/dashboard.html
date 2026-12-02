@@ -129,6 +129,28 @@
 <label class="switch"><input type="checkbox" name="active" value="1"{{if .Settings.Active}} checked{{end}}><span class="track"></span><span>Aktywne</span></label>
 <label class="switch"><input type="checkbox" name="skip_holidays" value="1"{{if .Settings.SkipHolidays}} checked{{end}}><span class="track"></span><span>Pomijaj święta</span></label>
 <p class="muted hint">W dni ustawowo wolne automat nie rezerwuje. Urlop zaznaczysz w kalendarzu („+ urlop” na dniach, których rezerwacja jeszcze się nie otworzyła).</p>
+<h3>Monitor zwolnionych miejsc</h3>
+<div class="mon-rate">
+<label for="mon_every">Sprawdzaj co (s)</label>
+<input type="number" id="mon_every" name="mon_every" value="{{.App.MonitorPlan.EverySec}}" min="10" max="3600" step="1" inputmode="numeric">
+<label for="mon_jitter">Rozrzut (±%)</label>
+<input type="number" id="mon_jitter" name="mon_jitter" value="{{.App.MonitorPlan.JitterPct}}" min="0" max="50" step="1" inputmode="numeric">
+</div>
+<p class="muted hint">Każde kolejne sprawdzenie wypada losowo w granicach rozrzutu, np. 60 s ±20% to od 48 do 72 s.</p>
+<fieldset class="mon-windows" data-max="{{.MaxWindows}}">
+<legend>Okna czasowe (nadpisują powyższe)</legend>
+<div class="win-head" aria-hidden="true"><span>Od</span><span>Do</span><span>Co (s)</span><span>±%</span><span></span></div>
+{{range $i, $w := .WinRows}}<div class="win-row">
+<input type="text" name="win_from" value="{{$w.From}}" placeholder="--:--" maxlength="5" aria-label="Okno {{add $i 1}}: od">
+<input type="text" name="win_to" value="{{$w.To}}" placeholder="--:--" maxlength="5" aria-label="Okno {{add $i 1}}: do">
+<input type="number" name="win_every" value="{{if $w.From}}{{$w.EverySec}}{{end}}" min="10" max="3600" inputmode="numeric" aria-label="Okno {{add $i 1}}: co ile sekund">
+<input type="number" name="win_jitter" value="{{if $w.From}}{{$w.JitterPct}}{{end}}" min="0" max="50" inputmode="numeric" aria-label="Okno {{add $i 1}}: rozrzut w procentach">
+<button type="button" class="mini danger win-del" title="Usuń okno" aria-label="Usuń okno {{add $i 1}}">×</button>
+</div>
+{{end}}<button type="button" class="mini win-add" hidden>+ dodaj okno</button>
+</fieldset>
+<p class="muted hint">Np. 07:00–09:30 co 20 s rano i 22:00–06:00 co 600 s w nocy. Okno może przechodzić przez północ; liczy się pierwsze pasujące. Pusty wiersz jest pomijany.</p>
+<p id="mon-preview" class="muted hint" data-now="{{.NowHMS}}" aria-live="polite"></p>
 <details><summary>Zaawansowane</summary>
 <label for="ip">Adres IP</label>
 <input type="text" id="ip" name="ip" value="{{.Settings.IP}}" placeholder="wykryj automatycznie">

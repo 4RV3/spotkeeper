@@ -2,8 +2,10 @@ package store
 
 import (
 	"errors"
+	"log/slog"
 	"strconv"
 
+	"spotkeeper/internal/cadence"
 	"spotkeeper/internal/model"
 )
 
@@ -14,6 +16,8 @@ type AppSettings struct {
 	PaymentAmount float64
 	// AheadDays is how many days ahead of the release day the reservation targets.
 	AheadDays int
+	// MonitorPlan is how often the freed-spot monitor checks availability.
+	MonitorPlan cadence.Plan
 }
 
 // Default and allowed range of AppSettings.AheadDays.
@@ -28,11 +32,12 @@ const (
 	keyReleaseTime   = "release_time"
 	keyPaymentAmount = "payment_amount"
 	keyAheadDays     = "ahead_days"
+	keyMonitorPlan   = "monitor_plan"
 )
 
 // AppSettings returns the stored settings; missing keys fall back to defaults.
 func (s *Store) AppSettings() (AppSettings, error) {
-	out := AppSettings{ReleaseTime: "11:00", PaymentAmount: 15, AheadDays: DefaultAheadDays}
+	out := AppSettings{ReleaseTime: "11:00", PaymentAmount: 15, AheadDays: DefaultAheadDays, MonitorPlan: cadence.Default()}
 	v, err := s.GetSetting(keyParkingID)
 	if err == nil {
 		out.ParkingID = v
@@ -66,6 +71,17 @@ func (s *Store) AppSettings() (AppSettings, error) {
 	} else if !errors.Is(err, model.ErrNotFound) {
 		return out, err
 	}
+	v, err = s.GetSetting(keyMonitorPlan)
+	if err == nil {
+		// a broken stored plan must not stop the app: fall back to the default
+		if p, perr := cadence.Parse(v); perr == nil {
+			out.MonitorPlan = p
+		} else {
+			slog.Warn("monitor_plan_invalid", "err", perr.Error())
+		}
+	} else if !errors.Is(err, model.ErrNotFound) {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -79,6 +95,11 @@ func (s *Store) SaveAppSettings(a AppSettings) error {
 	}
 	if a.AheadDays >= MinAheadDays && a.AheadDays <= MaxAheadDays {
 		if err := s.SetSetting(keyAheadDays, strconv.Itoa(a.AheadDays)); err != nil {
+			return err
+		}
+	}
+	if a.MonitorPlan.Validate() == nil {
+		if err := s.SetSetting(keyMonitorPlan, a.MonitorPlan.String()); err != nil {
 			return err
 		}
 	}

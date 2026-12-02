@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -456,7 +457,7 @@ func TestSaveSettingsRoundTrip(t *testing.T) {
 		t.Fatal(w.Header())
 	}
 	want := store.AppSettings{ParkingID: "123e4567-e89b-12d3-a456-426614174000", ReleaseTime: "10:30", PaymentAmount: 12.25}
-	if e.st.settings != want || !e.st.users[testLogin].SkipHolidays || e.st.users[testLogin].Schedule != "1,2" {
+	if !reflect.DeepEqual(e.st.settings, want) || !e.st.users[testLogin].SkipHolidays || e.st.users[testLogin].Schedule != "1,2" {
 		t.Fatal(e.st.settings, e.st.users[testLogin])
 	}
 	b := e.do("GET", "/", nil).Body.String()

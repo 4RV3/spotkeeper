@@ -57,6 +57,9 @@ type MonitorConfig struct {
 	// every tick, so GUI settings apply without a restart.
 	ParkingFunc func() string
 	AheadFunc   func() int
+	// Delay, if set, gives the wait after a check started at now (the user's
+	// cadence: interval, jitter, time windows) and replaces Interval.
+	Delay func(now time.Time) time.Duration
 	// RetryAfter is the wait after the first failed attempt of a login|day
 	// (default 60 s); it doubles with every
 	// further failure in a row, up to RetryMax (default 30 min).
@@ -228,6 +231,9 @@ func (m *Monitor) fetchJWT(ctx context.Context, mons []model.Monitor) (string, e
 }
 
 func (m *Monitor) callTimeout() time.Duration {
+	if m.cfg.Delay != nil {
+		return 10 * time.Second // the cadence never goes below 10 s
+	}
 	d := m.cfg.Interval * 3
 	if d <= 0 || d > 10*time.Second {
 		d = 10 * time.Second
@@ -497,8 +503,9 @@ func plDuration(d time.Duration) string {
 	return fmt.Sprintf("%d min", int(d.Round(time.Minute).Minutes()))
 }
 
-// Loop ticks immediately and then every Interval until ctx ends. Ticks run
-// in their own goroutine; one still running makes the next due tick a no-op.
+// Loop ticks immediately and then after Delay (or every Interval) until ctx ends.
+// The wait is counted from the start of a tick. Ticks run in their own
+// goroutine; one still running makes the next due tick a no-op.
 func (m *Monitor) Loop(ctx context.Context) error {
 	var lw sync.WaitGroup
 	defer lw.Wait()
@@ -512,16 +519,27 @@ func (m *Monitor) Loop(ctx context.Context) error {
 		}()
 	}
 	tick()
-	tk := time.NewTicker(m.cfg.Interval)
-	defer tk.Stop()
+	tm := time.NewTimer(m.nextDelay(time.Now()))
+	defer tm.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-tk.C:
+		case <-tm.C:
 			tick()
+			tm.Reset(m.nextDelay(time.Now()))
 		}
 	}
+}
+
+// nextDelay is the wait until the next tick.
+func (m *Monitor) nextDelay(now time.Time) time.Duration {
+	if m.cfg.Delay != nil {
+		if d := m.cfg.Delay(now); d > 0 {
+			return d
+		}
+	}
+	return m.cfg.Interval
 }
 
 func (m *Monitor) parkingID() string {

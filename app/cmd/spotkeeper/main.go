@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -60,7 +61,7 @@ type app struct {
 	parkingID   func() string
 }
 
-// monitorInterval is how often watched days are checked for a freed spot.
+// monitorInterval is the check interval when the stored cadence gives none.
 var monitorInterval = time.Minute
 
 // logNotifier reports every reservation result to the log.
@@ -146,12 +147,15 @@ func build(cfg config.Config) (*app, error) {
 		AheadFunc:   func() int { return settings().AheadDays },
 	})
 	// Days already open for booking that the user watches: availability is polled
-	// every minute and a freed spot is reserved at once, on any level.
+	// on the user's cadence and a freed spot is reserved at once, on any level.
 	mon := monitor.NewMonitor(st, prep, pc, eng, results, monitor.MonitorConfig{
 		Interval:    monitorInterval,
 		ParkingFunc: parkingID,
 		AheadDays:   store.DefaultAheadDays,
 		AheadFunc:   func() int { return settings().AheadDays },
+		Delay: func(now time.Time) time.Duration {
+			return settings().MonitorPlan.Next(now, rand.Float64)
+		},
 	})
 	runCheck := func(ctx context.Context, progress func(int, string, bool, check.Step)) []check.Step {
 		return check.Run(ctx, check.Deps{
