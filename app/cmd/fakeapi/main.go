@@ -69,6 +69,8 @@ func (s *server) serviceAPI(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "Sessions/native":
 		writeJSON(w, http.StatusOK, ok(map[string]any{"jwt": fakeJWT()}))
+	case p == "Sessions/prolongation" && r.Method == http.MethodPost:
+		writeJSON(w, http.StatusCreated, ok(map[string]any{"jwt": fakeJWT(), "userId": "user1"}))
 	case p == "Vehicles" || p == "Vehicles/v2":
 		vs := make([]map[string]any, len(plates))
 		for i, pl := range plates {
@@ -87,8 +89,6 @@ func (s *server) serviceAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, ok(map[string]any{"id": fmt.Sprintf("res%d", s.seq.Add(1))}))
 	case strings.HasPrefix(p, "Payments/amount/"):
 		writeJSON(w, http.StatusOK, ok(map[string]any{"data": map[string]any{"isFreeOfCharge": false, "price": 15.0, "totalPrice": 15.0}}))
-	case p == "Payments/start-payment":
-		writeJSON(w, http.StatusCreated, ok(map[string]any{"id": fmt.Sprintf("proc%d", s.seq.Add(1)), "data": map[string]any{}}))
 	case p == "Payments/v2/configurations":
 		writeJSON(w, http.StatusOK, ok(map[string]any{"serviceId": "demo", "checkPaymentStatusTimeoutSeconds": 40}))
 	case p == "Parkings/parking-cost":
@@ -139,6 +139,9 @@ func (s *server) timeline(w http.ResponseWriter, r *http.Request) {
 	for i := range entries {
 		day := d.AddDate(0, 0, i)
 		entries[i] = map[string]any{"day": day.UTC().Format("2006-01-02T15:04:05+00:00"), "freePlacesCount": s.free}
+		if s.free > 0 {
+			entries[i]["randomFreeSpotId"] = fmt.Sprintf("spot-%03d", rand.IntN(400))
+		}
 	}
 	writeJSON(w, http.StatusOK, ok(map[string]any{"entries": entries, "turnstileUrl": s.turnstileURL()}))
 }

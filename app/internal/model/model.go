@@ -10,6 +10,8 @@ import (
 type Session struct {
 	JWT string
 	Exp time.Time
+	// Iat is when the JWT was issued (zero when the token has no iat).
+	Iat time.Time
 }
 
 // Vehicle is a registered vehicle.
@@ -50,7 +52,18 @@ type Offers struct {
 type DayFree struct {
 	Day  string
 	Free int
+	// RandomSpotID is the free spot the service drew for that day
+	// (randomFreeSpotId); the mobile app books it. Empty with no free spot.
+	RandomSpotID string
 }
+
+// LevelServiceRandom is the User.Level value that books the spot drawn by
+// the service (DayFree.RandomSpotID), as the mobile app does, instead of
+// one SpotKeeper draws from the offers of a level.
+const LevelServiceRandom = "@losowe"
+
+// LevelServiceRandomLabel is how LevelServiceRandom is shown in the panel.
+const LevelServiceRandomLabel = "losowe miejsce z serwisu (jak w aplikacji)"
 
 // Parking is a parking the user can book, as listed by the service.
 type Parking struct {
@@ -99,6 +112,22 @@ type User struct {
 	Active   bool
 	// SkipHolidays makes the daily run skip Polish public holidays.
 	SkipHolidays bool
+}
+
+// Monitor is a day already open for booking that is watched for a freed spot.
+type Monitor struct {
+	Login  string
+	Day    string
+	Active bool
+}
+
+// MonitorEvent is one line of the monitor log shown in the panel. Repeats of the
+// latest line are merged: Count grows and LastAt moves.
+type MonitorEvent struct {
+	At, LastAt time.Time
+	Count      int
+	Level      string // "info", "ok", "warn", "error"
+	Text       string
 }
 
 // Task is a scheduled reservation or payment task.

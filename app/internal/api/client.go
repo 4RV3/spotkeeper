@@ -144,22 +144,35 @@ func (c *Client) do(ctx context.Context, method, path string, q params, jwt stri
 	return nil
 }
 
-func jwtExp(jwt string) (time.Time, error) {
+// jwtTimes returns the exp and iat claims of jwt (iat zero when absent).
+func jwtTimes(jwt string) (exp, iat time.Time, err error) {
 	parts := strings.Split(jwt, ".")
 	if len(parts) < 2 {
-		return time.Time{}, errors.New("api: malformed jwt")
+		return time.Time{}, time.Time{}, errors.New("api: malformed jwt")
 	}
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
-		return time.Time{}, fmt.Errorf("api: jwt payload: %w", err)
+		return time.Time{}, time.Time{}, fmt.Errorf("api: jwt payload: %w", err)
 	}
 	var p struct {
 		Exp float64 `json:"exp"`
+		Iat float64 `json:"iat"`
 	}
 	if err := json.Unmarshal(b, &p); err != nil {
-		return time.Time{}, fmt.Errorf("api: jwt payload: %w", err)
+		return time.Time{}, time.Time{}, fmt.Errorf("api: jwt payload: %w", err)
 	}
-	return time.Unix(int64(p.Exp), 0), nil
+	if p.Iat > 0 {
+		iat = time.Unix(int64(p.Iat), 0)
+	}
+	return time.Unix(int64(p.Exp), 0), iat, nil
+}
+
+func sessionOf(jwt string) (model.Session, error) {
+	exp, iat, err := jwtTimes(jwt)
+	if err != nil {
+		return model.Session{}, err
+	}
+	return model.Session{JWT: jwt, Exp: exp, Iat: iat}, nil
 }
 
 // Login creates a session.
@@ -171,11 +184,19 @@ func (c *Client) Login(ctx context.Context, login, password string) (model.Sessi
 	if err != nil {
 		return model.Session{}, err
 	}
-	exp, err := jwtExp(r.JWT)
-	if err != nil {
+	return sessionOf(r.JWT)
+}
+
+// Prolong renews a still-valid session (POST Sessions/prolongation, no
+// body), as the mobile app does when it starts with a stored session.
+func (c *Client) Prolong(ctx context.Context, jwt string) (model.Session, error) {
+	var r struct {
+		JWT string `json:"jwt"`
+	}
+	if err := c.do(ctx, "POST", "Sessions/prolongation", nil, jwt, nil, &r); err != nil {
 		return model.Session{}, err
 	}
-	return model.Session{JWT: r.JWT, Exp: exp}, nil
+	return sessionOf(r.JWT)
 }
 
 // Vehicles lists the user's vehicles. With a parkingID it calls
@@ -255,8 +276,9 @@ func (c *Client) Timeline(ctx context.Context, jwt, parkingID string, start time
 	q := params{{"ParkingId", parkingID}, {"Start", start.UTC().Format(timeLayout)}}
 	var r struct {
 		Entries []struct {
-			Day  string `json:"day"`
-			Free int    `json:"freePlacesCount"`
+			Day    string `json:"day"`
+			Free   int    `json:"freePlacesCount"`
+			Random string `json:"randomFreeSpotId"`
 		} `json:"entries"`
 	}
 	if err := c.do(ctx, "GET", "ParkingOffers/full-day-parking-offers-overview-timeline-for-specyfic-parking", q, jwt, nil, &r); err != nil {
@@ -268,7 +290,7 @@ func (c *Client) Timeline(ctx context.Context, jwt, parkingID string, start time
 		if err != nil {
 			return nil, fmt.Errorf("api: bad day %q: %w", e.Day, err)
 		}
-		out[i] = model.DayFree{Day: t.In(c.warsaw).Format("2006-01-02"), Free: e.Free}
+		out[i] = model.DayFree{Day: t.In(c.warsaw).Format("2006-01-02"), Free: e.Free, RandomSpotID: e.Random}
 	}
 	return out, nil
 }
@@ -279,13 +301,6 @@ type reserveBody struct {
 	End            string `json:"end"`
 	TurnstileToken string `json:"turnstileToken"`
 	VehicleID      string `json:"vehicleId"`
-}
-
-type startPaymentBody struct {
-	OrderID           string  `json:"orderId"`
-	Amount            float64 `json:"amount"`
-	PaymentTargetType int     `json:"paymentTargetType"`
-	TargetObjectID    string  `json:"targetObjectId"`
 }
 
 type cardPaymentBody struct {
@@ -325,20 +340,6 @@ func (c *Client) PaymentAmount(ctx context.Context, jwt, reservationID string) (
 		return model.Amount{}, err
 	}
 	return model.Amount{Total: r.Data.TotalPrice, Free: r.Data.Free}, nil
-}
-
-// StartPayment registers a payment process for a reservation (POST
-// Payments/start-payment); the mobile app sends it right before paying with
-// a saved card. It returns the process id.
-func (c *Client) StartPayment(ctx context.Context, jwt, orderID string, amount float64, reservationID string) (string, error) {
-	body := startPaymentBody{OrderID: orderID, Amount: amount, PaymentTargetType: 0, TargetObjectID: reservationID}
-	var r struct {
-		ID string `json:"id"`
-	}
-	if err := c.do(ctx, "POST", "Payments/start-payment", nil, jwt, body, &r); err != nil {
-		return "", err
-	}
-	return r.ID, nil
 }
 
 // ParkingsList lists the parkings available to the user.
@@ -474,7 +475,8 @@ func (c *Client) BookingContext(ctx context.Context, jwt, parkingID string, now 
 
 // CheckoutContext makes the calls the mobile app sends between choosing a
 // spot and booking it: the parking cost for the spot, then vehicles, cards
-// and the payment configuration (requested twice) at once.
+// and the payment configuration at once (app 4.8.1; 4.7.1 asked for the
+// configuration twice).
 func (c *Client) CheckoutContext(ctx context.Context, jwt, parkingID, spotID string, start, end time.Time) error {
 	if err := c.get(ctx, jwt, "Parkings/parking-cost", params{
 		{"ParkingSpotId", spotID},
@@ -487,7 +489,6 @@ func (c *Client) CheckoutContext(ctx context.Context, jwt, parkingID, spotID str
 	return parallel(
 		func() error { return c.get(ctx, jwt, "Vehicles/v2", pq) },
 		func() error { return c.get(ctx, jwt, "Payments/v2/credit-cards", pq) },
-		func() error { return c.get(ctx, jwt, "Payments/v2/configurations", pq) },
 		func() error { return c.get(ctx, jwt, "Payments/v2/configurations", pq) },
 	)
 }

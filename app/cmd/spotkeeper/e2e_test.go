@@ -34,8 +34,11 @@ func fakeService(t *testing.T) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/api/")
-		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "Chrome/") {
-			t.Errorf("%s sent User-Agent %q, want the Chrome default", p, ua)
+		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "CFNetwork/") {
+			t.Errorf("%s sent User-Agent %q, want the iOS app default", p, ua)
+		}
+		if p == "Payments/start-payment" {
+			t.Error("app 4.8.1 no longer sends Payments/start-payment")
 		}
 		switch {
 		case p == "Sessions/native":
@@ -60,8 +63,8 @@ func fakeService(t *testing.T) *httptest.Server {
 			writeJSON(w, ok(map[string]any{"id": "res1"}))
 		case strings.HasPrefix(p, "Payments/amount/"):
 			writeJSON(w, ok(map[string]any{"data": map[string]any{"totalPrice": 15.0}}))
-		case p == "Payments/start-payment":
-			writeJSON(w, ok(map[string]any{"id": "proc1"}))
+		case p == "Sessions/prolongation":
+			writeJSON(w, ok(map[string]any{"jwt": jwt}))
 		case p == "Payments/v2/configurations", p == "Parkings/parking-cost", p == "Parkings/parking-details",
 			p == "Parkings/private-parkings/details", p == "Parkings/reservation-policies":
 			writeJSON(w, ok(map[string]any{}))
@@ -191,5 +194,55 @@ func TestGracefulShutdown(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("slow")
+	}
+}
+
+// A watched day with a free spot is reserved and paid by the monitor, which then
+// stops watching it.
+func TestE2EMonitorReservation(t *testing.T) {
+	pc, ts := fakeService(t), fakeTurnstile(t)
+	cfg, err := config.Load(envFunc(testEnv(t, pc.URL, ts.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := build(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.store.Close()
+	set, _ := a.store.AppSettings()
+	set.ParkingID = "11111111-2222-3333-4444-555555555555"
+	if err := a.store.SaveAppSettings(set); err != nil {
+		t.Fatal(err)
+	}
+	login := "jan.kowalski@example.com"
+	if err := a.store.UpsertUser(model.User{Login: login, Plate: "WX12345", Level: "nadziemny", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	// the fake service reports free spots for the current UTC day only
+	now := time.Now()
+	day := timeutil.Today(now)
+	if day != now.UTC().Format("2006-01-02") {
+		t.Skip("Warsaw and UTC dates differ around midnight")
+	}
+	if err := a.store.AddMonitor(login, day); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := a.monitor.Tick(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	a.monitor.Wait()
+	tk, err := a.store.GetTask(login, day, model.KindPast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status != model.StatusPaid || tk.SpotID != "spot1" || tk.PaymentID != "pay1" {
+		t.Fatalf("task: %+v", tk)
+	}
+	if act, _ := a.store.ActiveMonitors(day, day); len(act) != 0 {
+		t.Fatalf("monitor still active after the reservation: %+v", act)
 	}
 }

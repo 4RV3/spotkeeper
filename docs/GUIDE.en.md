@@ -169,7 +169,9 @@ In the **Ustawienia** card fill in, in order:
 7. **Active.** The automation switch. It is on after the first start.
 8. **Skip holidays** ("Pomijaj święta"). When on, the automation does not book on Polish public holidays.
 9. **Days off.** In the calendar click "+ urlop" on a day to skip it (click "× urlop" to remove it). The button appears only on days the automation would book and whose booking has not opened yet (up to a year ahead).
-10. **Advanced.** The manual parking identifier (see above) and the payment **IP address**. Empty means automatic detection (the service from `PUBLIC_IP_URL`, api.ipify.org by default). Enter an IPv4 address only if you know it.
+10. **Freed-spot monitor.** Days already open for booking (today up to the furthest open day) have a "+ monitor" button in the calendar. SpotKeeper checks free spots on watched days (by default every 60 s ±20%) and when one frees up it books it at once (any level) and pays; the monitor then switches off. A failed attempt lengthens the wait (1 to 30 minutes) and 10 failures in a row switch the monitor off. The furthest day opens at the booking opening time ("od HH:MM" label). "× monitor" stops watching the day. Such bookings show the type "bieżący" in the history.
+11. **Monitor cadence.** In the "Monitor zwolnionych miejsc" section: **Sprawdzaj co** (check every, 10 to 3600 s) and **Rozrzut** (jitter, ±0–50%; each check falls randomly within it). These apply all day as long as there is no window. **Okna czasowe** (time windows, up to 6): with at least one window the monitor checks only inside windows, each at its own rate (e.g. 07:00–09:30 every 20 s, 16:00–18:00 every 60 s), and sends no requests outside them. A window may cross midnight; the first matching one wins. A blank row is ignored. A preview of the next checks is shown below the fields. What the monitor does is listed in the **Logi monitora** tab of the "Ostatnie rezerwacje" card (checks, free-spot changes, booking attempts and results, errors, window open/close; last 200 entries, repeats merged).
+12. **Advanced.** The manual parking identifier (see above) and the payment **IP address**. Empty means automatic detection (the service from `PUBLIC_IP_URL`, api.ipify.org by default). Enter an IPv4 address only if you know it.
 
 Click **Zapisz** (Save). "Zapisano ustawienia." appears at the top. Changes apply immediately, no restart needed. On an error (e.g. a bad time format or GUID) you get a message and nothing is saved.
 
@@ -190,10 +192,10 @@ When all steps show ✓, "Konfiguracja poprawna" (configuration correct) appears
 
 ## How it works day to day
 
-1. Every day, about 10 minutes before the opening time (`PREPARE_LEAD`), SpotKeeper logs in to the service and prepares the session.
+1. Every day, about 10 minutes before the opening time (`PREPARE_LEAD`), SpotKeeper prepares the service session: like the mobile app it renews the stored session (`Sessions/prolongation`), and logs in with the password once that has expired.
 2. The target day is the day 28 days later. If it falls on a ticked weekday, is not a day off and (with "Skip holidays" on) not a holiday, the program books.
-3. Exactly at the opening time it asks the service for free spots, picks one (skipping handicapped, charger and mini-EV spots; matching the chosen level), solves the Turnstile check through the `turnstile` service and books. It makes up to 10 attempts, at most 7.5 minutes in total. If the service answers twice that you already have a booking for that time, the day gets the status "pominięto" (skipped).
-4. After a successful booking it does what the mobile app does: reads the reservation price and registers the payment (at most 5 s in total, 2 tries each), then pays with the saved card (up to 5 tries) and checks the status every 2 seconds, up to 20 times.
+3. Exactly at the opening time it asks the service for free spots, picks one (skipping handicapped, charger and mini-EV spots; matching the chosen level, or with "losowe miejsce z serwisu" the spot the service drew, as the mobile app does), solves the Turnstile check through the `turnstile` service and books. It makes up to 10 attempts, at most 7.5 minutes in total. If the service answers twice that you already have a booking for that time, the day gets the status "pominięto" (skipped).
+4. After a successful booking it does what the mobile app does: reads the reservation price (at most 5 s, 2 tries), then pays with the saved card (up to 5 tries) and checks the status every 2 seconds, up to 20 times.
 
 In the calendar and in the history (the "Ostatnie rezerwacje" table with columns: day, type, status, attempts, spot, details) you will see a status:
 
@@ -319,8 +321,8 @@ You set them in the `environment:` section of the `spotkeeper` service in `docke
 | `POLL_INTERVAL` | no | `500ms` | how often to poll for free spots |
 | `PREPARE_LEAD` | no | `10m` | how long before the opening time to prepare the session |
 | `MAX_TOKEN_AGE` | no | `30s` | maximum age of a turnstile token |
-| `APP_VERSION` | no | `4.7.1` | app version sent to the service API (change only if the service requires a newer one) |
-| `USER_AGENT` | no | Chrome on Android (`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36`) | User-Agent header sent to the service API. You can use the value seen in the mobile app's traffic (e.g. via HTTP Toolkit or mitmproxy) |
+| `APP_VERSION` | no | `4.8.1` | app version sent to the service API (change only if the service requires a newer one) |
+| `USER_AGENT` | no | the iOS app (`ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0`) | User-Agent header sent to the service API. The default is the iPhone app's most likely header, not a captured one (the app's logs do not show it). You can use the value seen in the mobile app's traffic (e.g. via HTTP Toolkit or mitmproxy) |
 
 The `turnstile` service has its own variables (among others `PORT`, `WORKERS`, `CONTEXT_REQUEST_TIMEOUT_S`); they are described in [turnstile/README.md](../turnstile/README.md). You usually do not need to change them.
 

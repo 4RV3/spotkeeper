@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"spotkeeper/internal/cadence"
 	"spotkeeper/internal/model"
 	"spotkeeper/internal/store"
 	"spotkeeper/internal/timeutil"
@@ -22,6 +23,12 @@ const maxDayOffDays = 366
 
 var flashTexts = map[string]string{
 	"saved":           "Zapisano ustawienia.",
+	"mon_added":       "Dodano monitorowanie dnia. Gdy zwolni się miejsce, automat je zarezerwuje.",
+	"mon_removed":     "Usunięto monitorowanie dnia.",
+	"mon_bad":         "Nieprawidłowa data. Wybierz dzień z kalendarza.",
+	"mon_range":       "Monitorować można tylko dni od dziś, już otwarte do rezerwacji.",
+	"mon_early":       "Ten dzień nie jest jeszcze otwarty do rezerwacji — dodaj monitor po godzinie otwarcia.",
+	"mon_booked":      "Na ten dzień masz już opłaconą rezerwację.",
 	"off_added":       "Zapisano urlop. Automat pominie ten dzień.",
 	"off_removed":     "Usunięto urlop. Ten dzień wraca do harmonogramu automatu.",
 	"off_range":       "Urlop można zaznaczyć tylko na dni, których automat jeszcze nie rozpoczął (dalej niż zasięg rezerwacji, do roku naprzód).",
@@ -31,6 +38,7 @@ var flashTexts = map[string]string{
 	"invalid_release": "Nieprawidłowa godzina (format GG:MM).",
 	"invalid_ahead":   "Zasięg rezerwacji musi być liczbą dni od 1 do 90.",
 	"invalid_amount":  "Kwota musi być większa od 0 i nie większa niż 1000 zł.",
+	"invalid_monitor": "Nie zapisano ustawień monitora: interwał od 10 do 3600 s, rozrzut od 0 do 50%, okna w formacie GG:MM (początek różny od końca, najwyżej 6 okien).",
 	"error":           "Wystąpił błąd. Spróbuj ponownie.",
 }
 
@@ -76,6 +84,11 @@ type calCell struct {
 	Status, Class string
 	// Past days only show their history.
 	Past bool
+	// Monitor marks a watched day (already open for booking): a freed spot is
+	// reserved at once. CanAdd/CanDel offer the monitor forms; Opens is the release
+	// time of the furthest day, which can be watched only after it opens.
+	Monitor, CanAdd, CanDel bool
+	Opens                   string
 	// Title is the full date for the tooltip ("1 listopada 2026").
 	Title string
 	// Off marks a weekend or Polish public holiday; Holiday is the holiday's name.
@@ -92,9 +105,10 @@ var monthGen = []string{"stycznia", "lutego", "marca", "kwietnia", "maja", "czer
 	"sierpnia", "września", "października", "listopada", "grudnia"}
 
 // monthCells builds the Monday-first grid of a YYYY-MM month. Past days show the
-// latest task status only; days the daily run has not reached yet show the schedule and
-// can be marked as days off. skipped reports days the run leaves out.
-func (s *Server) monthCells(u model.User, sched, daysOff map[string]bool, skipped func(string) bool, month string, now time.Time) []calCell {
+// latest task status only; days already open for booking (today .. lastBookedDay)
+// can be monitored for a freed spot; days the daily run has not reached yet show the
+// schedule and can be marked as days off. skipped reports days the run leaves out.
+func (s *Server) monthCells(u model.User, sched, activeMon, daysOff map[string]bool, skipped func(string) bool, month string, now time.Time) []calCell {
 	today := timeutil.Today(now)
 	first := month + "-01"
 	last := timeutil.AddDays(addMonths(month, 1)+"-01", -1)
@@ -116,7 +130,7 @@ func (s *Server) monthCells(u model.User, sched, daysOff map[string]bool, skippe
 	for day := first; day <= last; day = timeutil.AddDays(day, 1) {
 		wd := timeutil.Weekday(day)
 		c := calCell{Day: day, Num: atoi(day[8:]), WD: weekdayShort[wd-1], Today: day == today, Past: day < today,
-			Title: fmt.Sprintf("%d %s %s", atoi(day[8:]), monthGen[atoi(day[5:7])-1], day[:4])}
+			Monitor: activeMon[day], Title: fmt.Sprintf("%d %s %s", atoi(day[8:]), monthGen[atoi(day[5:7])-1], day[:4])}
 		c.Vacation = daysOff[day]
 		c.Auto = !c.Past && u.Active && sched[strconv.Itoa(wd)] && !skipped(day)
 		// a day off only matters where the 11:00 run would book (or to undo one)
@@ -125,10 +139,23 @@ func (s *Server) monthCells(u model.User, sched, daysOff map[string]bool, skippe
 		if c.Holiday != "" {
 			c.Title += " · " + c.Holiday
 		}
+		hasPaid := false
 		if t, ok := latest[day]; ok {
 			c.Status, c.Class = statusPL[t.Status], statusClass[t.Status]
 			if c.Status == "" {
 				c.Status = t.Status
+			}
+			hasPaid = t.Status == model.StatusPaid
+		}
+		if !c.Past {
+			switch {
+			case day <= lastDay:
+				c.CanAdd, c.CanDel = !c.Monitor && !hasPaid, c.Monitor
+			case day == timeutil.AddDays(lastDay, 1) && day == timeutil.AddDays(today, s.aheadDays()) && !c.Monitor:
+				// opens today at the release time
+				c.Opens = s.releaseTime()
+			case c.Monitor:
+				c.CanDel = true
 			}
 		}
 		cells = append(cells, c)
@@ -178,6 +205,8 @@ func init() {
 		mux.HandleFunc("GET /{$}", s.requireUser(s.dashboard))
 		mux.HandleFunc("POST /settings", s.requireUser(s.saveSettings))
 		mux.HandleFunc("GET /settings/levels", s.requireUser(s.levelsHandler))
+		mux.HandleFunc("POST /monitors", s.requireUser(s.addMonitor))
+		mux.HandleFunc("POST /monitors/delete", s.requireUser(s.deleteMonitor))
 		mux.HandleFunc("POST /daysoff", s.requireUser(s.addDayOff))
 		mux.HandleFunc("POST /daysoff/delete", s.requireUser(s.deleteDayOff))
 	}
@@ -241,6 +270,18 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		checked[strings.TrimSpace(d)] = true
 	}
 	tasks, _ := s.d.Store.ListTasks(login, 30)
+	now := s.d.Now()
+	today := timeutil.Today(now)
+	activeMon := map[string]bool{}
+	nMon := 0
+	if mons, err := s.d.Store.ListMonitors(login); err == nil {
+		for _, m := range mons {
+			if m.Active && m.Day >= today {
+				activeMon[m.Day] = true
+				nMon++
+			}
+		}
+	}
 	daysOff := map[string]bool{}
 	if ds, err := s.d.Store.ListDaysOff(login); err == nil {
 		for _, d := range ds {
@@ -251,8 +292,6 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	skipped := func(day string) bool {
 		return daysOff[day] || (u.SkipHolidays && timeutil.Holiday(day) != "")
 	}
-	now := s.d.Now()
-	today := timeutil.Today(now)
 	tv := make([]taskView, 0, len(tasks))
 	var paid, bad, booked int
 	nearest := ""
@@ -286,7 +325,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	month, prevMonth, nextMonth := s.calMonth(login, r.URL.Query().Get("m"), today)
 	app, _ := s.d.Store.AppSettings()
 	noParking := app.ParkingID == ""
-	cells := s.monthCells(u, checked, daysOff, skipped, month, now)
+	cells := s.monthCells(u, checked, activeMon, daysOff, skipped, month, now)
 	if noParking {
 		for i := range cells {
 			cells[i].Auto = false
@@ -299,46 +338,71 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	var flashOK, flashErr string
 	msg := r.URL.Query().Get("msg")
 	switch msg {
-	case "saved", "off_added", "off_removed":
+	case "saved", "off_added", "off_removed", "mon_added", "mon_removed":
 		flashOK = flashTexts[msg]
 	default:
 		flashErr = flashTexts[msg]
 	}
 	plist, perr := s.parkings(r)
 	data := map[string]any{
-		"ParkingOpts": parkingOpts(plist, app.ParkingID),
-		"ParkingsErr": perr != nil,
-		"User":        login,
-		"Settings":    u,
-		"Days":        dayOpts(checked),
-		"Tasks":       tv,
-		"Cells":       cells,
-		"CalTitle":    monthName[atoi(month[5:7])-1] + " " + month[:4],
-		"CalMonth":    month,
-		"CalPrev":     prevMonth,
-		"CalNext":     nextMonth,
-		"CalIsCur":    month == today[:7],
-		"Next":        next,
-		"NextISO":     next.At.Format(time.RFC3339),
-		"Rate":        rate,
-		"Paid":        paid,
-		"Bad":         bad,
-		"NTasks":      len(tasks),
-		"Booked":      booked,
-		"Nearest":     nearest,
-		"FlashOK":     flashOK,
-		"FlashErr":    flashErr,
-		"Release":     s.releaseTime(),
-		"NowDay":      today,
-		"NowHM":       now.In(timeutil.Warsaw).Format("15:04"),
-		"App":         app,
-		"Amount":      strconv.FormatFloat(app.PaymentAmount, 'f', -1, 64),
-		"NoParking":   noParking,
-		"NoPlate":     strings.TrimSpace(u.Plate) == "",
-		"LevelSel":    u.Level,
-		"LevelOpts":   levelOptions(s.cachedLevels(app.ParkingID), u.Level),
+		"ParkingOpts":      parkingOpts(plist, app.ParkingID),
+		"ParkingsErr":      perr != nil,
+		"User":             login,
+		"Settings":         u,
+		"Days":             dayOpts(checked),
+		"Tasks":            tv,
+		"Cells":            cells,
+		"CalTitle":         monthName[atoi(month[5:7])-1] + " " + month[:4],
+		"CalMonth":         month,
+		"CalPrev":          prevMonth,
+		"CalNext":          nextMonth,
+		"CalIsCur":         month == today[:7],
+		"Next":             next,
+		"NextISO":          next.At.Format(time.RFC3339),
+		"Rate":             rate,
+		"Paid":             paid,
+		"Bad":              bad,
+		"NTasks":           len(tasks),
+		"Booked":           booked,
+		"Nearest":          nearest,
+		"Monitors":         nMon,
+		"MonLog":           s.monitorLog(),
+		"FlashOK":          flashOK,
+		"FlashErr":         flashErr,
+		"Release":          s.releaseTime(),
+		"NowDay":           today,
+		"NowHM":            now.In(timeutil.Warsaw).Format("15:04"),
+		"NowHMS":           now.In(timeutil.Warsaw).Format("15:04:05"),
+		"WinRows":          winRows(app.MonitorPlan),
+		"MaxWindows":       cadence.MaxWindows,
+		"App":              app,
+		"Amount":           strconv.FormatFloat(app.PaymentAmount, 'f', -1, 64),
+		"NoParking":        noParking,
+		"NoPlate":          strings.TrimSpace(u.Plate) == "",
+		"LevelSel":         levelLabel(u.Level),
+		"LevelOpts":        levelOptions(s.cachedLevels(app.ParkingID), u.Level),
+		"LevelRandom":      model.LevelServiceRandom,
+		"LevelRandomLabel": model.LevelServiceRandomLabel,
 	}
 	s.render(w, http.StatusOK, "dashboard.html", data)
+}
+
+// winRows are the window rows of the settings form: the stored windows plus a
+// blank one for adding (when there is room).
+func winRows(p cadence.Plan) []cadence.Window {
+	rows := append([]cadence.Window(nil), p.Windows...)
+	if len(rows) < cadence.MaxWindows {
+		rows = append(rows, cadence.Window{})
+	}
+	return rows
+}
+
+// levelLabel is how a stored level is shown ("" = any level).
+func levelLabel(l string) string {
+	if l == model.LevelServiceRandom {
+		return model.LevelServiceRandomLabel
+	}
+	return l
 }
 
 var (
@@ -408,6 +472,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 		}
 		app.AheadDays = n
 	}
+	if r.PostForm.Has("mon_every") {
+		p, ok := parsePlan(r.PostForm)
+		if !ok {
+			redirectMsg(w, r, "invalid_monitor")
+			return
+		}
+		app.MonitorPlan = p
+	}
 	if r.PostForm.Has("amount") {
 		a, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(r.PostForm.Get("amount")), ",", "."), 64)
 		if err != nil || math.IsNaN(a) || !(a > 0 && a <= 1000) {
@@ -439,9 +511,149 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 	redirectMsg(w, r, "saved")
 }
 
+// parsePlan reads the monitor cadence fields: mon_every and mon_jitter, plus
+// parallel win_from/win_to/win_every/win_jitter rows; a row left blank is dropped.
+func parsePlan(f url.Values) (cadence.Plan, bool) {
+	num := func(v string, def int) (int, bool) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return def, true
+		}
+		n, err := strconv.Atoi(v)
+		return n, err == nil
+	}
+	var p cadence.Plan
+	var ok1, ok2 bool
+	p.EverySec, ok1 = num(f.Get("mon_every"), -1)
+	p.JitterPct, ok2 = num(f.Get("mon_jitter"), 0)
+	if !ok1 || !ok2 {
+		return p, false
+	}
+	from, to, every, jitter := f["win_from"], f["win_to"], f["win_every"], f["win_jitter"]
+	at := func(xs []string, i int) string {
+		if i < len(xs) {
+			return strings.TrimSpace(xs[i])
+		}
+		return ""
+	}
+	for i := range max(len(from), len(to), len(every), len(jitter)) {
+		w := cadence.Window{From: at(from, i), To: at(to, i)}
+		e, j := at(every, i), at(jitter, i)
+		if w.From == "" && w.To == "" && e == "" && j == "" {
+			continue
+		}
+		var okE, okJ bool
+		w.EverySec, okE = num(e, -1)
+		w.JitterPct, okJ = num(j, 0)
+		if !okE || !okJ {
+			return p, false
+		}
+		p.Windows = append(p.Windows, w)
+	}
+	return p, p.Validate() == nil
+}
+
 func validDay(day string) bool {
 	t, err := time.Parse("2006-01-02", day)
 	return err == nil && t.Format("2006-01-02") == day
+}
+
+// addMonitor watches a day already open for booking (today .. lastBookedDay): the
+// monitor reserves the first spot that frees up on it.
+func (s *Server) addMonitor(w http.ResponseWriter, r *http.Request, login string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	day := strings.TrimSpace(r.PostFormValue("day"))
+	if !validDay(day) {
+		redirectMsg(w, r, "mon_bad")
+		return
+	}
+	now := s.d.Now()
+	today := timeutil.Today(now)
+	last := s.lastBookedDay(now)
+	if day < today || day > timeutil.AddDays(last, 1) {
+		redirectMsg(w, r, "mon_range")
+		return
+	}
+	if day > last {
+		redirectMsg(w, r, "mon_early")
+		return
+	}
+	if t, err := s.d.Store.GetTask(login, day, model.KindFuture); err == nil && t.Status == model.StatusPaid {
+		redirectMsg(w, r, "mon_booked")
+		return
+	}
+	if t, err := s.d.Store.GetTask(login, day, model.KindPast); err == nil && t.Status == model.StatusPaid {
+		redirectMsg(w, r, "mon_booked")
+		return
+	}
+	if err := s.d.Store.AddMonitor(login, day); err != nil {
+		slog.Error("add monitor", "login", login, "err", err)
+		redirectMsg(w, r, "error")
+		return
+	}
+	s.monitorEvent("info", "Dodano monitor dnia "+timeutil.FormatPLDate(day))
+	redirectMsg(w, r, "mon_added")
+}
+
+func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request, login string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	day := strings.TrimSpace(r.PostFormValue("day"))
+	if !validDay(day) {
+		redirectMsg(w, r, "mon_bad")
+		return
+	}
+	if err := s.d.Store.RemoveMonitor(login, day); err != nil {
+		slog.Error("remove monitor", "login", login, "err", err)
+		redirectMsg(w, r, "error")
+		return
+	}
+	s.monitorEvent("info", "Usunięto monitor dnia "+timeutil.FormatPLDate(day))
+	redirectMsg(w, r, "mon_removed")
+}
+
+func (s *Server) monitorEvent(level, text string) {
+	if err := s.d.Store.AddMonitorEvent(s.d.Now(), level, text); err != nil {
+		slog.Warn("monitor_event_save", "err", err.Error())
+	}
+}
+
+// monLogLimit is how many monitor log lines the panel shows.
+const monLogLimit = 200
+
+type monLogView struct {
+	Time, Day, Level, Text string
+	Count                  int
+	Range                  string // "10:02–11:05" for merged repeats
+}
+
+// monitorLog renders the newest monitor log lines (Warsaw time).
+func (s *Server) monitorLog() []monLogView {
+	ev, err := s.d.Store.ListMonitorEvents(monLogLimit)
+	if err != nil {
+		slog.Warn("monitor_log_read", "err", err.Error())
+		return nil
+	}
+	out := make([]monLogView, 0, len(ev))
+	for _, e := range ev {
+		at, last := e.At.In(timeutil.Warsaw), e.LastAt.In(timeutil.Warsaw)
+		v := monLogView{Time: last.Format("15:04:05"), Day: last.Format("02.01"), Level: e.Level, Text: e.Text, Count: e.Count}
+		if e.Count > 1 {
+			v.Range = at.Format("15:04") + "–" + last.Format("15:04")
+			if at.Format("02.01") != v.Day {
+				v.Range = at.Format("02.01 15:04") + "–" + last.Format("02.01 15:04")
+			}
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // addDayOff marks a day off. Only days the daily run has not reached yet (after the

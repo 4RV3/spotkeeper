@@ -77,6 +77,12 @@ type Store interface {
 	AddDayOff(login, day string) error
 	RemoveDayOff(login, day string) error
 	ListDaysOff(login string) ([]string, error)
+	AddMonitor(login, day string) error
+	RemoveMonitor(login, day string) error
+	ListMonitors(login string) ([]model.Monitor, error)
+	GetTask(login, day, kind string) (model.Task, error)
+	AddMonitorEvent(at time.Time, level, text string) error
+	ListMonitorEvents(limit int) ([]model.MonitorEvent, error)
 	AppSettings() (store.AppSettings, error)
 	SaveAppSettings(store.AppSettings) error
 }

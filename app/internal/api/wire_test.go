@@ -13,8 +13,9 @@ import (
 	"spotkeeper/internal/model"
 )
 
-// The expected strings below are copied from the mobile app's debug log
-// (app 4.7.1, 2026-10-23): query and JSON key order must match it exactly.
+// The expected strings below are copied from the mobile app's debug logs
+// (app 4.7.1, 2026-10-23; app 4.8.1, 2026-11-24): query and JSON key order
+// must match them exactly.
 
 type wireRec struct {
 	mu    sync.Mutex
@@ -68,6 +69,18 @@ func TestWireTimelineQuery(t *testing.T) {
 	}
 }
 
+// Timeline entries as in the app 4.8.1 log: randomFreeSpotId only on days
+// with free spots; days are Warsaw dates.
+func TestWireTimelineRandomSpot(t *testing.T) {
+	c, _ := wireServer(t, `{"entries":[{"day":"2026-11-26T23:00:00+00:00","freePlacesCount":0,"minPricePerHour":0},`+
+		`{"day":"2026-11-27T23:00:00+00:00","freePlacesCount":458,"randomFreeSpotId":"e01bfd97-a087-4503-8a28-000000000047","minPricePerHour":0}]}`)
+	days, err := c.Timeline(context.Background(), "j", logParking, time.Now())
+	if err != nil || len(days) != 2 || days[0].RandomSpotID != "" ||
+		days[1] != (model.DayFree{Day: "2026-11-28", Free: 458, RandomSpotID: "e01bfd97-a087-4503-8a28-000000000047"}) {
+		t.Fatalf("%+v %v", days, err)
+	}
+}
+
 func TestWireReserveBody(t *testing.T) {
 	c, rec := wireServer(t, `{"id":"r"}`)
 	c.Reserve(context.Background(), "j", "59c12250-6ccf-4e9f-96f7-000000000021", logStart, logEnd, "TOK", "0188a550-67df-4ebd-b464-2af6a4d77bf3")
@@ -86,22 +99,17 @@ func TestWirePaymentBodies(t *testing.T) {
 	if err != nil || amt != (model.Amount{Total: 15}) {
 		t.Fatal(amt, err)
 	}
-	c.StartPayment(ctx, "j", "6a496b6a0f9e49528a1709799884f9b1", 15, res)
 	c.StartCardPayment(ctx, "j", "019bfc0b-a2dd-4226-a63a-6fdee023747a", 15, res, "185.135.194.101")
 	c.PaymentStatus(ctx, "j", "01a16842-a6ce-4b0b-a2ae-c66d11ce1cc5")
 	wantReqs := []string{
 		"GET Payments/amount/" + res,
-		"POST Payments/start-payment",
 		"POST Payments/start-saved-credit-card-payment",
 		"GET Payments/payment-status?PaymentId=01a16842-a6ce-4b0b-a2ae-c66d11ce1cc5",
 	}
 	if strings.Join(rec.reqs, "\n") != strings.Join(wantReqs, "\n") {
 		t.Fatal(rec.reqs)
 	}
-	if got := rec.body[wantReqs[1]]; got != `{"orderId":"6a496b6a0f9e49528a1709799884f9b1","amount":15,"paymentTargetType":0,"targetObjectId":"`+res+`"}` {
-		t.Fatal(got)
-	}
-	if got := rec.body[wantReqs[2]]; got != `{"cardId":"019bfc0b-a2dd-4226-a63a-6fdee023747a","amount":15,"paymentTargetType":0,"targetObjectId":"`+res+`","ipAddress":"185.135.194.101"}` {
+	if got := rec.body[wantReqs[1]]; got != `{"cardId":"019bfc0b-a2dd-4226-a63a-6fdee023747a","amount":15,"paymentTargetType":0,"targetObjectId":"`+res+`","ipAddress":"185.135.194.101"}` {
 		t.Fatal(got)
 	}
 }
@@ -144,7 +152,6 @@ func TestWireCheckoutContext(t *testing.T) {
 	rest := append([]string(nil), rec.reqs[1:]...)
 	sort.Strings(rest)
 	want := []string{
-		"GET Payments/v2/configurations?parkingId=" + logParking,
 		"GET Payments/v2/configurations?parkingId=" + logParking,
 		"GET Payments/v2/credit-cards?parkingId=" + logParking,
 		"GET Vehicles/v2?parkingId=" + logParking,

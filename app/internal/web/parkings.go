@@ -155,8 +155,8 @@ func (s *Server) levelsHandler(w http.ResponseWriter, r *http.Request, _ string)
 	writeJSON(w, http.StatusOK, map[string]any{"levels": levels})
 }
 
-// validLevel accepts "" (any level) or the service's own level text: printable,
-// at most maxLevelLen characters.
+// validLevel accepts "" (any level), model.LevelServiceRandom or the
+// service's own level text: printable, at most maxLevelLen characters.
 func validLevel(l string) bool {
 	if utf8.RuneCountInString(l) > maxLevelLen || !utf8.ValidString(l) {
 		return false
@@ -184,10 +184,11 @@ const levelUnknownSuffix = " (zapisany, nie występuje na parkingu)"
 // With no fetched list the stored value is shown as is.
 func levelOptions(fetched []string, stored string) []levelOpt {
 	stored = strings.TrimSpace(stored)
-	out := []levelOpt{{"", "dowolny", stored == ""}}
+	random := stored == model.LevelServiceRandom
+	out := []levelOpt{{"", "dowolny", stored == ""}, {model.LevelServiceRandom, model.LevelServiceRandomLabel, random}}
 	sel := ""
 	extra := ""
-	if stored != "" {
+	if stored != "" && !random {
 		switch {
 		case len(fetched) == 0:
 			extra = stored

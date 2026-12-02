@@ -24,6 +24,8 @@
 {{else}}<dd>—</dd><small>Brak danych.</small>{{end}}</div>
 <div class="stat"><dt>{{icon "cal"}}Zarezerwowane dni</dt><dd>{{.Booked}}</dd>
 <small>{{if .Nearest}}najbliższy: <strong>{{.Nearest}}</strong>{{else}}brak nadchodzących{{end}}</small></div>
+<div class="stat"><dt>{{icon "eye"}}Monitorowane dni</dt><dd>{{.Monitors}}</dd>
+<small>czekają na zwolnione miejsce</small></div>
 </dl>
 </section>
 
@@ -45,9 +47,13 @@
 {{if .Holiday}}<span class="hol">{{.Holiday}}</span>{{end}}
 <div class="badges">
 {{if .Auto}}<span class="badge auto" title="auto">{{mark "auto"}}<span class="lbl">auto</span></span>{{end}}
+{{if .Monitor}}<span class="badge monitor" title="monitor">{{mark "monitor"}}<span class="lbl">monitor</span></span>{{end}}
 {{if .Vacation}}<span class="badge vac" title="urlop">{{mark "vac"}}<span class="lbl">urlop</span></span>{{end}}
 {{if .Status}}<span class="pill {{.Class}}" title="{{.Status}}">{{mark .Class}}<span class="lbl">{{.Status}}</span></span>{{end}}
 </div>
+{{if .CanAdd}}<form method="post" action="/monitors"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini" title="Monitoruj {{.Day}}: zarezerwuj pierwsze zwolnione miejsce" aria-label="Dodaj monitor dla {{.Day}}"><span class="mini-full">+ monitor</span><span class="mini-ic" aria-hidden="true">{{mark "monitor"}}</span></button></form>{{end}}
+{{if .CanDel}}<form method="post" action="/monitors/delete"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini danger" title="Usuń monitor dla {{.Day}}" aria-label="Usuń monitor dla {{.Day}}"><span class="mini-full">× monitor</span><span class="mini-ic" aria-hidden="true">×</span></button></form>{{end}}
+{{if .Opens}}<span class="opens" title="Ten dzień otworzy się do rezerwacji dziś o {{.Opens}} — wtedy dodasz monitor">od {{.Opens}}</span>{{end}}
 {{if .CanVac}}{{if .Vacation}}<form method="post" action="/daysoff/delete"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini danger" title="Usuń urlop {{.Day}}" aria-label="Usuń urlop {{.Day}}"><span class="mini-full">× urlop</span><span class="mini-ic" aria-hidden="true">×</span></button></form>{{else}}<form method="post" action="/daysoff"><input type="hidden" name="day" value="{{.Day}}"><input type="hidden" name="m" value="{{$.CalMonth}}"><button type="submit" class="mini" title="Oznacz urlop {{.Day}}" aria-label="Oznacz urlop {{.Day}}"><span class="mini-full">+ urlop</span><span class="mini-ic" aria-hidden="true">{{mark "vac"}}</span></button></form>{{end}}{{end}}
 </div>
 {{end}}{{end}}
@@ -61,6 +67,7 @@
 <li><span class="cell sample-tile past legend-past" aria-hidden="true"><span class="num">3</span></span><span>dzień, który już minął</span></li>
 <li><span class="cell sample-tile off legend-off" aria-hidden="true"><span class="num">7</span></span><span>dzień wolny — weekend lub święto (nazwa w kratce), przekreślony numer</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge auto">{{mark "auto"}}<span class="lbl">auto</span></span></span></span><span>rezerwacja automatyczna o {{.Release}} (zaplanowana: kropka i pasek z lewej), poziom: <strong>{{if .LevelSel}}{{.LevelSel}}{{else}}dowolny{{end}}</strong></span></li>
+<li><span class="cell sample-tile"><span class="badges"><span class="badge monitor">{{mark "monitor"}}<span class="lbl">monitor</span></span></span></span><span>monitor: dzień już otwarty do rezerwacji, obserwowany co minutę — pierwsze zwolnione miejsce (dowolny poziom) zostanie od razu zarezerwowane i opłacone</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge vac">{{mark "vac"}}<span class="lbl">urlop</span></span></span></span><span>urlop: automat pominie ten dzień</span></li>
 </ul>
 </div>
@@ -80,13 +87,27 @@
 </details>
 </section>
 
-<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje">
-<div class="card-head">{{icon "list"}}<h2>Ostatnie rezerwacje</h2></div>
+<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje i logi monitora">
+<div class="card-head">{{icon "list"}}<h2 class="tab-title">Ostatnie rezerwacje</h2>
+<div class="tabs" role="tablist" aria-label="Widok" hidden>
+<button type="button" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="true" data-tab="tasks">Ostatnie rezerwacje</button>
+<button type="button" role="tab" id="tab-monlog" aria-controls="panel-monlog" aria-selected="false" data-tab="monlog">Logi monitora</button>
+</div></div>
+<div id="panel-tasks" class="tab-panel" role="tabpanel" aria-labelledby="tab-tasks">
 {{if .Tasks}}<table class="tasks">
 <thead><tr><th>Dzień</th><th>Typ</th><th>Status</th><th>Próby</th><th>Miejsce</th><th>Szczegóły</th></tr></thead>
 <tbody>
 {{range .Tasks}}<tr><td data-label="Dzień">{{.Day}}</td><td data-label="Typ">{{.Kind}}</td><td data-label="Status"><span class="pill {{.Class}}">{{.Status}}</span></td><td data-label="Próby">{{.Attempts}}</td><td data-label="Miejsce">{{if .Spot}}{{.Spot}}{{else}}—{{end}}</td><td data-label="Szczegóły">{{.Detail}}</td></tr>
 {{end}}</tbody></table>{{else}}<p class="muted">Brak rezerwacji.</p>{{end}}
+</div>
+<div id="panel-monlog" class="tab-panel" role="tabpanel" aria-labelledby="tab-monlog">
+<h3 class="tab-fallback">{{icon "eye"}}Logi monitora</h3>
+{{if .MonLog}}<ol class="monlog">
+{{range .MonLog}}<li class="ml-{{.Level}}"><time>{{.Day}} {{.Time}}</time><span class="ml-text">{{.Text}}{{if gt .Count 1}} <span class="ml-count" title="powtórzone {{.Count}} razy, {{.Range}}">×{{.Count}} · {{.Range}}</span>{{end}}</span></li>
+{{end}}</ol>
+<p class="muted hint">Najnowsze na górze, ostatnie 200 wpisów. Powtarzające się wpisy są łączone (×N i zakres godzin).</p>
+{{else}}<p class="muted">Brak wpisów. Logi pojawią się, gdy dodasz monitor dnia w kalendarzu.</p>{{end}}
+</div>
 </section>
 </div>
 
@@ -111,7 +132,7 @@
 <label for="plate">Numer rejestracyjny</label>
 <input type="text" id="plate" name="plate" value="{{.Settings.Plate}}" required>
 <label for="level">Poziom</label>
-<select id="level" name="level" data-current="{{.Settings.Level}}">
+<select id="level" name="level" data-current="{{.Settings.Level}}" data-random="{{.LevelRandom}}" data-random-label="{{.LevelRandomLabel}}">
 {{range .LevelOpts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select>
 <p id="level-note" class="muted hint" hidden></p>
@@ -122,6 +143,28 @@
 <label class="switch"><input type="checkbox" name="active" value="1"{{if .Settings.Active}} checked{{end}}><span class="track"></span><span>Aktywne</span></label>
 <label class="switch"><input type="checkbox" name="skip_holidays" value="1"{{if .Settings.SkipHolidays}} checked{{end}}><span class="track"></span><span>Pomijaj święta</span></label>
 <p class="muted hint">W dni ustawowo wolne automat nie rezerwuje. Urlop zaznaczysz w kalendarzu („+ urlop” na dniach, których rezerwacja jeszcze się nie otworzyła).</p>
+<h3>Monitor zwolnionych miejsc</h3>
+<div class="mon-rate">
+<label for="mon_every">Sprawdzaj co (s)</label>
+<input type="number" id="mon_every" name="mon_every" value="{{.App.MonitorPlan.EverySec}}" min="10" max="3600" step="1" inputmode="numeric">
+<label for="mon_jitter">Rozrzut (±%)</label>
+<input type="number" id="mon_jitter" name="mon_jitter" value="{{.App.MonitorPlan.JitterPct}}" min="0" max="50" step="1" inputmode="numeric">
+</div>
+<p class="muted hint">Każde kolejne sprawdzenie wypada losowo w granicach rozrzutu, np. 60 s ±20% to od 48 do 72 s. Te wartości działają przez całą dobę, ale tylko wtedy, gdy nie ma żadnego okna czasowego.</p>
+<fieldset class="mon-windows" data-max="{{.MaxWindows}}">
+<legend>Okna czasowe (monitor sprawdza tylko w nich)</legend>
+<div class="win-head" aria-hidden="true"><span>Od</span><span>Do</span><span>Co (s)</span><span>±%</span><span></span></div>
+{{range $i, $w := .WinRows}}<div class="win-row">
+<input type="text" name="win_from" value="{{$w.From}}" placeholder="--:--" maxlength="5" aria-label="Okno {{add $i 1}}: od">
+<input type="text" name="win_to" value="{{$w.To}}" placeholder="--:--" maxlength="5" aria-label="Okno {{add $i 1}}: do">
+<input type="number" name="win_every" value="{{if $w.From}}{{$w.EverySec}}{{end}}" min="10" max="3600" inputmode="numeric" aria-label="Okno {{add $i 1}}: co ile sekund">
+<input type="number" name="win_jitter" value="{{if $w.From}}{{$w.JitterPct}}{{end}}" min="0" max="50" inputmode="numeric" aria-label="Okno {{add $i 1}}: rozrzut w procentach">
+<button type="button" class="mini danger win-del" title="Usuń okno" aria-label="Usuń okno {{add $i 1}}">×</button>
+</div>
+{{end}}<button type="button" class="mini win-add" hidden>+ dodaj okno</button>
+</fieldset>
+<p class="muted hint">Gdy dodasz choć jedno okno, monitor sprawdza wyłącznie w oknach, a poza nimi nie wysyła żadnych zapytań. Np. 07:00–09:30 co 20 s i 16:00–18:00 co 60 s. Okno może przechodzić przez północ; liczy się pierwsze pasujące. Pusty wiersz jest pomijany.</p>
+<p id="mon-preview" class="muted hint" data-now="{{.NowHMS}}" aria-live="polite"></p>
 <details><summary>Zaawansowane</summary>
 <label for="ip">Adres IP</label>
 <input type="text" id="ip" name="ip" value="{{.Settings.IP}}" placeholder="wykryj automatycznie">

@@ -23,8 +23,8 @@ services:
       # POLL_INTERVAL: "500ms"                   # jak często odpytywać o wolne miejsca
       # PREPARE_LEAD: "10m"                      # ile przed godziną zwolnienia przygotować sesję
       # MAX_TOKEN_AGE: "30s"                     # maks. wiek tokenu Turnstile
-      # APP_VERSION: "4.7.1"                     # wersja aplikacji serwisu (zmieniaj tylko, gdy serwis wymaga nowszej)
-      # USER_AGENT: "Mozilla/5.0 (Linux; Android 10; K) ..."  # User-Agent do API serwisu (domyślnie Chrome na Androidzie)
+      # APP_VERSION: "4.8.1"                     # wersja aplikacji serwisu (zmieniaj tylko, gdy serwis wymaga nowszej)
+      # USER_AGENT: "ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0"  # User-Agent do API serwisu (domyślnie aplikacja na iOS)
     image: ghcr.io/4rv3/spotkeeper:latest
     ports:
       - "8080:8080"

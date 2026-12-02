@@ -30,7 +30,7 @@ func TestDefaults(t *testing.T) {
 		APIDomain:       "app.example.com",
 		APIBase:         "https://app.example.com/api",
 		TurnstilePrefix: "https://app.example.com/turnstile?",
-		AppVersion:      "4.7.1",
+		AppVersion:      "4.8.1",
 		UserAgent:       DefaultUserAgent,
 		TurnstileURL:    "http://turnstile:3099",
 		PrepareLead:     10 * time.Minute,
@@ -236,9 +236,9 @@ func TestTurnstilePrefixFromDomain(t *testing.T) {
 	}
 }
 
-func TestUserAgentDefaultIsChromeAndOverridable(t *testing.T) {
+func TestUserAgentDefaultIsIOSAppAndOverridable(t *testing.T) {
 	cfg, _ := Load(envOf(required()))
-	if !strings.Contains(cfg.UserAgent, "Chrome/") || strings.Contains(cfg.UserAgent, "Go-http-client") {
+	if !strings.Contains(cfg.UserAgent, "CFNetwork/") || strings.Contains(cfg.UserAgent, "Go-http-client") {
 		t.Fatal(cfg.UserAgent)
 	}
 	env := required()

@@ -1,4 +1,4 @@
-// Package store persists the user, tasks and settings in SQLite.
+// Package store persists the user, monitors, tasks and settings in SQLite.
 package store
 
 import (
@@ -22,6 +22,12 @@ const schema = `
 CREATE TABLE IF NOT EXISTS users (
  login TEXT PRIMARY KEY, plate TEXT NOT NULL DEFAULT '', level TEXT NOT NULL DEFAULT '',
  ip TEXT NOT NULL DEFAULT '', schedule TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS monitors (
+ login TEXT NOT NULL REFERENCES users(login) ON DELETE CASCADE, day TEXT NOT NULL,
+ active INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (login, day));
+CREATE TABLE IF NOT EXISTS monitor_events (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, last_at TEXT NOT NULL,
+ count INTEGER NOT NULL DEFAULT 1, level TEXT NOT NULL DEFAULT 'info', text TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS tasks (
  login TEXT NOT NULL REFERENCES users(login) ON DELETE CASCADE, day TEXT NOT NULL, kind TEXT NOT NULL,
  status TEXT NOT NULL DEFAULT '', spot_id TEXT NOT NULL DEFAULT '', reservation_id TEXT NOT NULL DEFAULT '',
@@ -112,7 +118,7 @@ func (s *Store) DeleteUser(login string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM tasks WHERE login=?`, `DELETE FROM days_off WHERE login=?`, `DELETE FROM users WHERE login=?`} {
+	for _, q := range []string{`DELETE FROM monitors WHERE login=?`, `DELETE FROM tasks WHERE login=?`, `DELETE FROM days_off WHERE login=?`, `DELETE FROM users WHERE login=?`} {
 		if _, err := tx.Exec(q, login); err != nil {
 			return err
 		}
@@ -159,6 +165,63 @@ func (s *Store) UsersForWeekday(wd int) ([]model.User, error) {
 		}
 	}
 	return out, rows.Err()
+}
+
+// AddMonitor adds (or reactivates) a monitor.
+func (s *Store) AddMonitor(login, day string) error {
+	_, err := s.db.Exec(`INSERT INTO monitors(login,day,active) VALUES(?,?,1) ON CONFLICT(login,day) DO UPDATE SET active=1`, login, day)
+	return err
+}
+
+// RemoveMonitor deletes a monitor.
+func (s *Store) RemoveMonitor(login, day string) error {
+	_, err := s.db.Exec(`DELETE FROM monitors WHERE login=? AND day=?`, login, day)
+	return err
+}
+
+func scanMonitors(rows *sql.Rows) ([]model.Monitor, error) {
+	defer rows.Close()
+	var out []model.Monitor
+	for rows.Next() {
+		var m model.Monitor
+		var a int
+		if err := rows.Scan(&m.Login, &m.Day, &a); err != nil {
+			return nil, err
+		}
+		m.Active = a != 0
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ListMonitors lists a user's monitors by day.
+func (s *Store) ListMonitors(login string) ([]model.Monitor, error) {
+	rows, err := s.db.Query(`SELECT login,day,active FROM monitors WHERE login=? ORDER BY day`, login)
+	if err != nil {
+		return nil, err
+	}
+	return scanMonitors(rows)
+}
+
+// ActiveMonitors lists active monitors with day in [from, to].
+func (s *Store) ActiveMonitors(from, to string) ([]model.Monitor, error) {
+	rows, err := s.db.Query(`SELECT login,day,active FROM monitors WHERE active=1 AND day>=? AND day<=? ORDER BY day,login`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return scanMonitors(rows)
+}
+
+// SetMonitorActive toggles a monitor.
+func (s *Store) SetMonitorActive(login, day string, active bool) error {
+	_, err := s.db.Exec(`UPDATE monitors SET active=? WHERE login=? AND day=?`, b2i(active), login, day)
+	return err
+}
+
+// DeactivateMonitorsBefore deactivates monitors for days before day.
+func (s *Store) DeactivateMonitorsBefore(day string) error {
+	_, err := s.db.Exec(`UPDATE monitors SET active=0 WHERE day<? AND active=1`, day)
+	return err
 }
 
 // UpsertTask inserts or updates a task keyed by login+day+kind.

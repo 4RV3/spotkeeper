@@ -21,7 +21,6 @@ type API interface {
 	Offers(ctx context.Context, jwt, parkingID string, start, end time.Time) (model.Offers, error)
 	Reserve(ctx context.Context, jwt, spotID string, start, end time.Time, token, vehicleID string) (string, error)
 	PaymentAmount(ctx context.Context, jwt, reservationID string) (model.Amount, error)
-	StartPayment(ctx context.Context, jwt, orderID string, amount float64, reservationID string) (string, error)
 	StartCardPayment(ctx context.Context, jwt, cardID string, amount float64, reservationID, ip string) (string, error)
 	PaymentStatus(ctx context.Context, jwt, paymentID string) (int, error)
 }
@@ -34,6 +33,13 @@ type API interface {
 type ContextAPI interface {
 	BookingContext(ctx context.Context, jwt, parkingID string, now time.Time) error
 	CheckoutContext(ctx context.Context, jwt, parkingID, spotID string, start, end time.Time) error
+}
+
+// TimelineAPI is the optional part of the API used with
+// model.LevelServiceRandom: the day timeline carries the spot the service
+// drew for each day.
+type TimelineAPI interface {
+	Timeline(ctx context.Context, jwt, parkingID string, start time.Time) ([]model.DayFree, error)
 }
 
 // Tokener mints a solved turnstile token.
@@ -54,6 +60,15 @@ const (
 	tokenBackoff = time.Second
 	apiTries     = 5 // max tries for payment calls
 	apiRetryWait = time.Second
+	// BrowserWarmLead is how long before NotBefore one throwaway token is
+	// solved (for the target day's real verification URL) so the turnstile
+	// browser is warm for the first real token: a cold first solve was 2-4 s
+	// slower (logs of 2026-11-21 and 2026-11-25). It is skipped with less
+	// than browserWarmMin left and cut browserWarmStop before NotBefore, so
+	// it never holds the single turnstile worker at the release.
+	BrowserWarmLead = 30 * time.Second
+	browserWarmMin  = 20 * time.Second
+	browserWarmStop = 2 * time.Second
 	// WarmLead is how long before NotBefore BookingContext is sent. The run
 	// waits for it at most until warmMargin before NotBefore; calls still in
 	// flight then finish in the background (never cancelled at the release,
@@ -65,9 +80,9 @@ const (
 	// still-running CheckoutContext; checkoutTimeout bounds CheckoutContext.
 	checkoutWait    = 300 * time.Millisecond
 	checkoutTimeout = 5 * time.Second
-	// prePayBudget bounds Payments/amount and Payments/start-payment together
-	// (prePayTries each, prePayRetryWait apart), so the card is charged soon
-	// after the booking even when they fail or hang.
+	// prePayBudget bounds Payments/amount (prePayTries, prePayRetryWait
+	// apart), so the card is charged soon after the booking even when it
+	// fails or hangs.
 	prePayBudget    = 5 * time.Second
 	prePayTries     = 2
 	prePayRetryWait = 500 * time.Millisecond
@@ -174,6 +189,15 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 // reserves with it.
 func (e *Engine) Run(ctx context.Context, job model.Job) model.Result {
 	st := &runStats{}
+	if wait := job.NotBefore.Add(-BrowserWarmLead).Sub(e.Now()); wait > 0 {
+		if err := e.Sleep(ctx, wait); err != nil {
+			return model.Result{Status: model.StatusCancelled}
+		}
+	}
+	if job.NotBefore.Sub(e.Now()) >= browserWarmMin && e.claims.Claim(warmKey, job.Day) {
+		// once per day for all sibling runs: they share the turnstile worker
+		go e.warmBrowser(ctx, job)
+	}
 	if cx, ok := e.api.(ContextAPI); ok {
 		if wait := job.NotBefore.Add(-WarmLead).Sub(e.Now()); wait > 0 {
 			if err := e.Sleep(ctx, wait); err != nil {
@@ -267,6 +291,9 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		if !e.Now().Before(deadline) {
 			return model.Result{Status: model.StatusFailed, Err: "budget exhausted", Attempts: reserves}
 		}
+		// with the service's random spot the timeline is asked first, as the
+		// app does, but the offers call does not wait for it
+		drawn := e.serviceRandom(ctx, job)
 		var offers model.Offers
 		err := e.withRelogin(ctx, job, st, func(jwt string) (err error) {
 			offers, err = e.api.Offers(ctx, jwt, job.ParkingID, job.Start, job.End)
@@ -275,16 +302,7 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		var spot model.Spot
 		found := false
 		if err == nil {
-			for {
-				spot, found = SelectSpot(offers.Spots, job.Level, func(id string) bool { return rejected[id] }, e.Rand)
-				if !found {
-					break
-				}
-				if e.claims.Claim(job.Day, spot.ID) {
-					break
-				}
-				rejected[spot.ID] = true
-			}
+			spot, found = e.pickSpot(job, offers.Spots, rejected, drawn)
 		}
 		if !found {
 			if !pause(e.pollInterval()) {
@@ -379,6 +397,105 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		Err: fmt.Sprintf("Reservation failed after %d attempts", max)}
 }
 
+// warmKey is the Claims "day" under which the browser warm-up is claimed.
+const warmKey = "\x00browser-warm"
+
+// warmBrowser solves one throwaway token for the target day's verification
+// URL (offers listed before the release carry it) so the turnstile browser
+// is warm when the release comes. The token is never used; the attempt is
+// cut browserWarmStop before NotBefore.
+func (e *Engine) warmBrowser(ctx context.Context, job model.Job) {
+	// real clock (like the deadline): e.Now belongs to the run goroutine
+	wctx, cancel := context.WithDeadline(ctx, job.NotBefore.Add(-browserWarmStop))
+	defer cancel()
+	t0 := time.Now()
+	errText := ""
+	offers, err := e.api.Offers(wctx, job.JWT, job.ParkingID, job.Start, job.End)
+	switch {
+	case err != nil:
+		errText = "offers: " + shortErr(err)
+	case e.cfg.TurnstilePrefix == "" || !strings.HasPrefix(offers.TurnstileURL, e.cfg.TurnstilePrefix):
+		errText = "no verification URL"
+	default:
+		if _, err = e.tok.Token(wctx, offers.TurnstileURL, newRunID()+":warm"); err != nil {
+			errText = "token: " + shortErr(err)
+		}
+	}
+	e.logger().Info("browser_warm", "login", job.Login, "day", job.Day, "ok", errText == "",
+		"took_ms", ms(time.Since(t0)), "before_release_ms", ms(time.Until(job.NotBefore)), "err", errText)
+}
+
+// serviceRandom starts, for model.LevelServiceRandom, the timeline call that
+// returns the spot the service drew for job.Day; the channel yields its ID
+// ("" when absent or on error). nil in any other mode.
+func (e *Engine) serviceRandom(ctx context.Context, job *model.Job) <-chan string {
+	if job.Level != model.LevelServiceRandom {
+		return nil
+	}
+	ta, ok := e.api.(TimelineAPI)
+	if !ok {
+		return nil
+	}
+	out := make(chan string, 1)
+	// job.JWT is read here, not in the goroutine: a relogin by the offers
+	// call may replace it meanwhile. A 401 here only means drawing our own.
+	jwt, now := job.JWT, e.Now()
+	go func() {
+		days, err := ta.Timeline(ctx, jwt, job.ParkingID, now)
+		id := ""
+		if err == nil {
+			for _, d := range days {
+				if d.Day == job.Day {
+					id = d.RandomSpotID
+					break
+				}
+			}
+		} else {
+			e.logger().Debug("timeline_error", "login", job.Login, "day", job.Day, "err", shortErr(err))
+		}
+		out <- id
+	}()
+	return out
+}
+
+// pickSpot claims a spot from spots. With drawn set (service random mode) it
+// takes the spot the service drew when it is among the offers, usable and
+// free; otherwise, and in every other mode, it draws one itself (any level
+// in service random mode).
+func (e *Engine) pickSpot(job *model.Job, spots []model.Spot, rejected map[string]bool, drawn <-chan string) (model.Spot, bool) {
+	level := job.Level
+	if drawn != nil {
+		level = ""
+		id := <-drawn
+		source := "own"
+		for _, s := range spots {
+			if s.ID != id || id == "" {
+				continue
+			}
+			if !s.Handicapped && !s.Charger && !s.MiniEV && !rejected[s.ID] && e.claims.Claim(job.Day, s.ID) {
+				e.logger().Debug("spot_pick", "login", job.Login, "day", job.Day, "source", "service", "spot", s.ID)
+				return s, true
+			}
+			source = "own_service_spot_unusable"
+			break
+		}
+		if id == "" {
+			source = "own_no_service_spot"
+		}
+		e.logger().Debug("spot_pick", "login", job.Login, "day", job.Day, "source", source)
+	}
+	for {
+		spot, found := SelectSpot(spots, level, func(id string) bool { return rejected[id] }, e.Rand)
+		if !found {
+			return model.Spot{}, false
+		}
+		if e.claims.Claim(job.Day, spot.ID) {
+			return spot, true
+		}
+		rejected[spot.ID] = true
+	}
+}
+
 // checkoutContext starts the API's CheckoutContext for spot in the
 // background; the returned channel closes when it ends (nil without a
 // ContextAPI).
@@ -435,11 +552,12 @@ func (e *Engine) retryN(ctx context.Context, tries int, wait time.Duration, job 
 }
 
 // pay runs under the parent ctx only: the search budget must not cut a
-// payment after a successful reservation. Mirrors the mobile app: the amount
-// is read from Payments/amount (the configured amount is the fallback when
-// that fails), a payment process is registered with Payments/start-payment,
-// the saved card is charged and the status is then checked immediately and
-// every PayInterval, PayPolls checks in total.
+// payment after a successful reservation. Mirrors the mobile app (4.8.1): the
+// amount is read from Payments/amount (the configured amount is the fallback
+// when that fails), the saved card is charged right away and the status is
+// then checked immediately and every PayInterval, PayPolls checks in total.
+// App 4.7.1 also sent Payments/start-payment before the card payment; 4.8.1
+// no longer does.
 func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, resID string, attempts int) model.Result {
 	res := model.Result{SpotID: spotID, ReservationID: resID, Attempts: attempts, Status: model.StatusUnconfirmed}
 	amount := e.cfg.PaymentAmount
@@ -466,15 +584,6 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 		return res
 	} else if amt.Total > 0 {
 		amount = amt.Total
-	}
-
-	orderID := newOrderID()
-	if err := e.retryN(pre, prePayTries, prePayRetryWait, job, st, func(jwt string) error {
-		_, err := e.api.StartPayment(pre, jwt, orderID, amount, resID)
-		return err
-	}); err != nil {
-		// the card payment below is still tried: an unpaid reservation is lost
-		e.logger().Warn("start_payment_error", "login", job.Login, "day", job.Day, "err", shortErr(err))
 	}
 
 	var payID string
@@ -515,16 +624,6 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 		}
 	}
 	return res
-}
-
-// newOrderID returns a random version-4 UUID as 32 lowercase hex digits, the
-// orderId format the mobile app sends to Payments/start-payment.
-func newOrderID() string {
-	b := make([]byte, 16)
-	_, _ = crand.Read(b)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return hex.EncodeToString(b)
 }
 
 // newRunID returns a random hex id for one reservation run.

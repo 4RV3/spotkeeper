@@ -21,6 +21,20 @@ type PC interface {
 	CreditCards(ctx context.Context, jwt, parkingID string) ([]model.Card, error)
 }
 
+// Prolonger is the optional part of PC that renews a still-valid session
+// (POST Sessions/prolongation), as the mobile app does on start.
+type Prolonger interface {
+	Prolong(ctx context.Context, jwt string) (model.Session, error)
+}
+
+const (
+	// reuseMargin: a session expiring sooner than this is not handed out.
+	reuseMargin = 5 * time.Minute
+	// prolongMin: a session with less left than this is not prolonged (the
+	// call could race the expiry); a fresh login is used instead.
+	prolongMin = 30 * time.Second
+)
+
 // SecretGetter reads stored passwords.
 type SecretGetter interface {
 	Get(ctx context.Context, key string) (string, error)
@@ -93,23 +107,73 @@ func (p *Preparer) session(ctx context.Context, login, plate string) (model.Sess
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	want := normPlate(plate)
-	if e.sess.JWT != "" && e.sess.Exp.After(p.now().Add(5*time.Minute)) {
-		if e.vid != "" && e.plate == want {
-			return e.sess, e.vid, e.cid, nil
+	if err := p.ensure(ctx, e, login, true); err != nil {
+		return model.Session{}, "", "", err
+	}
+	if e.vid != "" && e.plate == want {
+		return e.sess, e.vid, e.cid, nil
+	}
+	return p.fill(ctx, e, want, plate)
+}
+
+// ensure leaves a usable session in e (e.mu must be held). A cached, still
+// valid session is prolonged like the mobile app does: always when start is
+// set (Prepare, once per run, as the app on start), otherwise once it is past
+// half its lifetime or inside reuseMargin. A prolonged session is taken only
+// if it is newer and valid for more than reuseMargin; when prolonging fails
+// the cached session is reused while valid for reuseMargin. Otherwise the
+// password login is used.
+func (p *Preparer) ensure(ctx context.Context, e *entry, login string, start bool) error {
+	now := p.now()
+	if e.sess.JWT != "" {
+		left := e.sess.Exp.Sub(now)
+		half := time.Duration(0)
+		if !e.sess.Iat.IsZero() {
+			half = e.sess.Exp.Sub(e.sess.Iat) / 2
 		}
-		return p.fill(ctx, e, want, plate)
+		if left > prolongMin && (start || left < reuseMargin || left < half) {
+			if pr, ok := p.pc.(Prolonger); ok {
+				s, err := pr.Prolong(ctx, e.sess.JWT)
+				if err == nil && s.JWT != "" && s.Exp.After(e.sess.Exp) && s.Exp.Sub(now) > reuseMargin {
+					slog.Info("session_prolonged", "login", login, "exp", s.Exp.UTC().Format(time.RFC3339),
+						"lifetime_s", lifetime(s))
+					e.sess = s // same user: vehicle and card stay valid
+					return nil
+				}
+				slog.Warn("session_prolong_failed", "login", login, "err", errText(err))
+			}
+		}
+		if left > reuseMargin {
+			return nil
+		}
 	}
 	pw, err := p.sec.Get(ctx, "PC"+login)
 	if err != nil {
-		return model.Session{}, "", "", fmt.Errorf("get password: %w", err)
+		return fmt.Errorf("get password: %w", err)
 	}
 	s, err := p.pc.Login(ctx, login, pw)
 	if err != nil {
-		return model.Session{}, "", "", fmt.Errorf("login: %w", err)
+		return fmt.Errorf("login: %w", err)
 	}
+	slog.Info("session_login", "login", login, "exp", s.Exp.UTC().Format(time.RFC3339), "lifetime_s", lifetime(s))
 	e.sess = s
 	e.plate, e.vid, e.cid = "", "", ""
-	return p.fill(ctx, e, want, plate)
+	return nil
+}
+
+// lifetime is exp-iat in seconds, -1 when the token has no iat.
+func lifetime(s model.Session) int64 {
+	if s.Iat.IsZero() {
+		return -1
+	}
+	return int64(s.Exp.Sub(s.Iat) / time.Second)
+}
+
+func errText(err error) string {
+	if err == nil {
+		return "no newer, long enough session returned"
+	}
+	return err.Error()
 }
 
 // fill resolves vehicle and card for the entry's session; e.mu must be held.
@@ -188,20 +252,10 @@ func (p *Preparer) Session(ctx context.Context, login string) (string, error) {
 	p.mu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.sess.JWT != "" && e.sess.Exp.After(p.now().Add(5*time.Minute)) {
-		return e.sess.JWT, nil
+	if err := p.ensure(ctx, e, login, false); err != nil {
+		return "", err
 	}
-	pw, err := p.sec.Get(ctx, "PC"+login)
-	if err != nil {
-		return "", fmt.Errorf("get password: %w", err)
-	}
-	s, err := p.pc.Login(ctx, login, pw)
-	if err != nil {
-		return "", fmt.Errorf("login: %w", err)
-	}
-	e.sess = s
-	e.plate, e.vid, e.cid = "", "", ""
-	return s.JWT, nil
+	return e.sess.JWT, nil
 }
 
 // VerifyLogin checks only that login/password log in to the service.

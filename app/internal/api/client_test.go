@@ -21,7 +21,7 @@ func newTest(t *testing.T, h http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return New(srv.URL+"/api", "4.7.1", srv.Client())
+	return New(srv.URL+"/api", "4.8.1", srv.Client())
 }
 
 func jwtWithExp(exp int64) string {
@@ -67,11 +67,43 @@ func TestLoginExp(t *testing.T) {
 	}
 }
 
+func jwtWithTimes(iat, exp int64) string {
+	p := base64.RawURLEncoding.EncodeToString([]byte(`{"iat":` + strconv.FormatInt(iat, 10) + `,"exp":` + strconv.FormatInt(exp, 10) + `}`))
+	return "h." + p + ".s"
+}
+
+// Sessions/prolongation as in the app 4.8.1 log: POST with the current JWT,
+// no body and no Content-Type; the result carries the new JWT.
+func TestProlong(t *testing.T) {
+	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Method != "POST" || r.URL.Path != "/api/Sessions/prolongation" || r.URL.RawQuery != "" ||
+			r.Header.Get("Authorization") != "Bearer old" || len(b) != 0 || r.Header.Get("Content-Type") != "" {
+			t.Errorf("%s %s auth=%q body=%q ct=%q", r.Method, r.URL, r.Header.Get("Authorization"), b, r.Header.Get("Content-Type"))
+		}
+		io.WriteString(w, `{"isSuccess":true,"statusCode":201,"result":{"jwt":"`+jwtWithTimes(1795000000, 1795086400)+`","userId":"u1"}}`)
+	})
+	s, err := c.Prolong(context.Background(), "old")
+	if err != nil || s.Exp.Unix() != 1795086400 || s.Iat.Unix() != 1795000000 || s.JWT == "old" {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestLoginWithoutIat(t *testing.T) {
+	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"isSuccess":true,"result":{"jwt":"`+jwtWithExp(1793000000)+`"}}`)
+	})
+	s, err := c.Login(context.Background(), "u", "p")
+	if err != nil || !s.Iat.IsZero() {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
 func TestHeaders(t *testing.T) {
 	var n atomic.Int32
 	c := newTest(t, func(w http.ResponseWriter, r *http.Request) {
 		n.Add(1)
-		if r.Header.Get("x-pc-mobile-app-version") != "4.7.1" || r.Header.Get("Accept-Language") != "pl" ||
+		if r.Header.Get("x-pc-mobile-app-version") != "4.8.1" || r.Header.Get("Accept-Language") != "pl" ||
 			r.Header.Get("Accept") != "application/json" {
 			t.Errorf("headers %v for %s", r.Header, r.URL.Path)
 		}
@@ -92,10 +124,10 @@ func TestHeaders(t *testing.T) {
 	c.ParkingsList(ctx, "jj")
 	c.StartCardPayment(ctx, "jj", "c", 1, "r", "1.1.1.1")
 	c.PaymentStatus(ctx, "jj", "p")
-	c.StartPayment(ctx, "jj", "o", 1, "r")
+	c.Prolong(ctx, "jj")
 	c.BookingContext(ctx, "jj", "P", now)
 	c.CheckoutContext(ctx, "jj", "P", "s", now, now)
-	if n.Load() != 20 {
+	if n.Load() != 19 {
 		t.Fatalf("calls %d", n.Load())
 	}
 }

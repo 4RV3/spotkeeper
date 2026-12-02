@@ -167,7 +167,9 @@ W karcie **Ustawienia** uzupełnij po kolei:
 7. **Aktywne.** Włącznik automatu. Po pierwszym uruchomieniu jest włączony.
 8. **Pomijaj święta.** Gdy włączone, w polskie dni ustawowo wolne automat nie rezerwuje.
 9. **Urlopy.** W kalendarzu kliknij „+ urlop" na dniu, który ma zostać pominięty (usuwasz kliknięciem „× urlop"). Przycisk jest tylko na dniach, które automat by zarezerwował i których rezerwacja jeszcze się nie otworzyła (do roku naprzód).
-10. **Zaawansowane.** Ręczny identyfikator parkingu (patrz wyżej) i **Adres IP** płatności. Puste pole oznacza wykrycie automatyczne (usługa z `PUBLIC_IP_URL`, domyślnie api.ipify.org). Wpisuj tylko adres IPv4, jeśli go znasz.
+10. **Monitor zwolnionych miejsc.** Na dniach już otwartych do rezerwacji (od dziś do najdalszego otwartego dnia) w kalendarzu jest przycisk „+ monitor". SpotKeeper sprawdza wolne miejsca na monitorowane dni (domyślnie co 60 s ±20%) i gdy któreś się zwolni, od razu je rezerwuje (na dowolnym poziomie) i płaci; potem monitor się wyłącza. Nieudana próba wydłuża odstęp (od 1 do 30 minut), a po 10 nieudanych z rzędu monitor się wyłącza. Najdalszy dzień otwiera się o godzinie otwarcia rezerwacji (etykieta „od GG:MM"). „× monitor" przestaje obserwować dzień. W historii takie rezerwacje mają typ „bieżący".
+11. **Częstotliwość monitora.** W sekcji „Monitor zwolnionych miejsc": **Sprawdzaj co** (od 10 do 3600 s) i **Rozrzut** (±0–50%, każde sprawdzenie wypada losowo w tych granicach). Te wartości działają przez całą dobę, dopóki nie ma żadnego okna. **Okna czasowe** (najwyżej 6): gdy jest choć jedno, monitor sprawdza wyłącznie w oknach, każde z własnym odstępem (np. 07:00–09:30 co 20 s, 16:00–18:00 co 60 s), a poza nimi nie wysyła żadnych zapytań. Okno może przechodzić przez północ; liczy się pierwsze pasujące. Pusty wiersz jest pomijany. Pod polami widać podgląd najbliższych sprawdzeń. Co robi monitor, zobaczysz w zakładce **Logi monitora** w karcie „Ostatnie rezerwacje" (sprawdzenia, zmiany liczby wolnych miejsc, próby i wyniki rezerwacji, błędy, otwarcie i zamknięcie okna; ostatnie 200 wpisów, powtórzenia łączone).
+12. **Zaawansowane.** Ręczny identyfikator parkingu (patrz wyżej) i **Adres IP** płatności. Puste pole oznacza wykrycie automatyczne (usługa z `PUBLIC_IP_URL`, domyślnie api.ipify.org). Wpisuj tylko adres IPv4, jeśli go znasz.
 
 Kliknij **Zapisz**. Na górze pojawi się „Zapisano ustawienia." Zmiany działają od razu, bez restartu. Przy błędzie (np. zły format godziny albo GUID) zobaczysz komunikat i nic się nie zapisze.
 
@@ -188,10 +190,10 @@ Gdy wszystkie kroki mają ✓, pojawia się „Konfiguracja poprawna". Gotowe: S
 
 ## Jak to działa na co dzień
 
-1. Co dzień, ok. 10 minut przed godziną otwarcia (`PREPARE_LEAD`), SpotKeeper loguje się do serwisu i przygotowuje sesję.
+1. Co dzień, ok. 10 minut przed godziną otwarcia (`PREPARE_LEAD`), SpotKeeper przygotowuje sesję w serwisie: jak aplikacja mobilna odświeża zapisaną sesję (`Sessions/prolongation`), a gdy ta wygasła, loguje się hasłem.
 2. Dniem docelowym jest dzień oddalony o zasięg rezerwacji (domyślnie 28 dni). Jeśli wypada w zaznaczonym dniu tygodnia, nie jest urlopem ani (przy włączonym „Pomijaj święta") świętem, program rezerwuje.
-3. Dokładnie o godzinie otwarcia odpytuje serwis o wolne miejsca, wybiera jedno (z pominięciem miejsc dla niepełnosprawnych, z ładowarką i mini-EV; zgodne z wybranym poziomem), rozwiązuje zabezpieczenie Turnstile przez usługę `turnstile` i rezerwuje. Robi do 10 prób, w sumie do 7,5 minuty. Jeśli serwis dwa razy odpowie, że masz już rezerwację na ten czas, dzień dostaje status „pominięto".
-4. Po udanej rezerwacji robi to samo co aplikacja mobilna: pobiera cenę rezerwacji i rejestruje płatność (razem najwyżej 5 s, po 2 próby), potem płaci zapisaną kartą (do 5 prób) i sprawdza status co 2 sekundy, do 20 razy.
+3. Dokładnie o godzinie otwarcia odpytuje serwis o wolne miejsca, wybiera jedno (z pominięciem miejsc dla niepełnosprawnych, z ładowarką i mini-EV; zgodne z wybranym poziomem, a przy opcji „losowe miejsce z serwisu” to, które wylosował serwis, tak jak w aplikacji mobilnej), rozwiązuje zabezpieczenie Turnstile przez usługę `turnstile` i rezerwuje. Robi do 10 prób, w sumie do 7,5 minuty. Jeśli serwis dwa razy odpowie, że masz już rezerwację na ten czas, dzień dostaje status „pominięto".
+4. Po udanej rezerwacji robi to samo co aplikacja mobilna: pobiera cenę rezerwacji (najwyżej 5 s, 2 próby), potem płaci zapisaną kartą (do 5 prób) i sprawdza status co 2 sekundy, do 20 razy.
 
 W kalendarzu i w historii (tabela „Ostatnie rezerwacje", kolumny: dzień, typ, status, próby, miejsce, szczegóły) zobaczysz status:
 
@@ -317,8 +319,8 @@ Ustawiasz je w sekcji `environment:` usługi `spotkeeper` w `docker-compose.yml`
 | `POLL_INTERVAL` | nie | `500ms` | jak często odpytywać o wolne miejsca |
 | `PREPARE_LEAD` | nie | `10m` | ile przed godziną otwarcia przygotować sesję |
 | `MAX_TOKEN_AGE` | nie | `30s` | maksymalny wiek tokenu turnstile |
-| `APP_VERSION` | nie | `4.7.1` | wersja aplikacji wysyłana do API serwisu (zmieniaj tylko, gdy serwis wymaga nowszej) |
-| `USER_AGENT` | nie | Chrome na Androidzie (`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36`) | nagłówek User-Agent wysyłany do API serwisu. Możesz wpisać wartość podejrzaną w ruchu aplikacji mobilnej (np. przez HTTP Toolkit lub mitmproxy) |
+| `APP_VERSION` | nie | `4.8.1` | wersja aplikacji wysyłana do API serwisu (zmieniaj tylko, gdy serwis wymaga nowszej) |
+| `USER_AGENT` | nie | aplikacja na iOS (`ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0`) | nagłówek User-Agent wysyłany do API serwisu. Domyślna wartość to najbardziej prawdopodobny nagłówek aplikacji na iPhonie, a nie podejrzany w ruchu (logi aplikacji go nie pokazują). Możesz wpisać wartość podejrzaną w ruchu aplikacji mobilnej (np. przez HTTP Toolkit lub mitmproxy) |
 
 Usługa `turnstile` ma własne zmienne (m.in. `PORT`, `WORKERS`, `CONTEXT_REQUEST_TIMEOUT_S`); opisuje je [turnstile/README.md](../turnstile/README.md). Zwykle nie musisz ich zmieniać.
 

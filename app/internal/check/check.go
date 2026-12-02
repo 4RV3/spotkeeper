@@ -196,6 +196,9 @@ func checkLevel(ctx context.Context, d Deps, call func() (context.Context, conte
 	if level == "" {
 		return add(name, true, "OK (dowolny poziom)")
 	}
+	if level == model.LevelServiceRandom {
+		return add(name, true, "OK (losowe miejsce z serwisu)")
+	}
 	if d.Levels == nil {
 		return add(name, true, "OK; nie sprawdzono, czy poziom występuje na parkingu.")
 	}

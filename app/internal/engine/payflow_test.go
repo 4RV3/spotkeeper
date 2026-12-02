@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -26,15 +25,12 @@ func TestPayFlowMatchesMobileApp(t *testing.T) {
 	if r.Status != model.StatusPaid {
 		t.Fatalf("%+v", r)
 	}
-	if strings.Join(a.payCalls, ",") != "amount,start,card" {
+	// app 4.8.1: no Payments/start-payment between the amount and the card
+	if strings.Join(a.payCalls, ",") != "amount,card" {
 		t.Fatal(a.payCalls)
 	}
-	if len(a.starts) != 1 || len(a.amounts) != 1 || a.amounts[0] != 15 {
-		t.Fatal(a.starts, a.amounts)
-	}
-	f := strings.Fields(a.starts[0])
-	if !regexp.MustCompile(`^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$`).MatchString(f[0]) || f[1] != "15" || f[2] != "R1" {
-		t.Fatal(a.starts[0])
+	if len(a.amounts) != 1 || a.amounts[0] != 15 {
+		t.Fatal(a.amounts)
 	}
 }
 
@@ -46,30 +42,13 @@ func TestPayAmountFallbackOnError(t *testing.T) {
 	if r.Status != model.StatusPaid || a.amountN != prePayTries || len(a.amounts) != 1 || a.amounts[0] != 12.5 {
 		t.Fatalf("%+v n=%d %v", r, a.amountN, a.amounts)
 	}
-	if !strings.HasSuffix(a.starts[0], " 12.5 R1") {
-		t.Fatal(a.starts)
-	}
 }
 
 func TestPayFreeSkipsPayment(t *testing.T) {
 	a := &fakeAPI{spots: spots3, status: 2, amount: model.Amount{Free: true}}
 	r := noSleep(newEng(a, &fakeTok{}, cfg(), NewClaims())).Run(context.Background(), job("u"))
-	if r.Status != model.StatusPaid || r.PaymentID != "" || len(a.starts) != 0 || len(a.amounts) != 0 {
-		t.Fatalf("%+v %v %v", r, a.starts, a.amounts)
-	}
-}
-
-func TestStartPaymentFailureStillPaysByCard(t *testing.T) {
-	a := &fakeAPI{spots: spots3, status: 2, amount: model.Amount{Total: 15}, startErr: errors.New("boom")}
-	r := noSleep(newEng(a, &fakeTok{}, cfg(), NewClaims())).Run(context.Background(), job("u"))
-	if r.Status != model.StatusPaid || len(a.starts) != prePayTries || len(a.amounts) != 1 {
-		t.Fatalf("%+v %d %v", r, len(a.starts), a.amounts)
-	}
-}
-
-func TestNewOrderIDUnique(t *testing.T) {
-	if newOrderID() == newOrderID() {
-		t.Fatal("same id")
+	if r.Status != model.StatusPaid || r.PaymentID != "" || len(a.amounts) != 0 {
+		t.Fatalf("%+v %v", r, a.amounts)
 	}
 }
 
@@ -121,7 +100,8 @@ func TestContextCallsPrecedeReservation(t *testing.T) {
 	if got := strings.Join(a.events, ","); got != want {
 		t.Fatalf("events %s, want %s", got, want)
 	}
-	if len(sleeps) < 2 || sleeps[0] != 10*time.Minute-WarmLead || sleeps[1] != WarmLead {
+	// browser warm-up at -BrowserWarmLead, booking screen at -WarmLead
+	if len(sleeps) < 3 || sleeps[0] != 10*time.Minute-BrowserWarmLead || sleeps[1] != BrowserWarmLead-WarmLead || sleeps[2] != WarmLead {
 		t.Fatal(fmt.Sprint(sleeps))
 	}
 }
@@ -199,16 +179,12 @@ func TestHangingCheckoutDelaysReserveAtMostCheckoutWait(t *testing.T) {
 	}
 }
 
-// hangPrePay blocks Payments/amount and start-payment until their ctx ends.
+// hangPrePay blocks Payments/amount until its ctx ends.
 type hangPrePay struct{ *fakeAPI }
 
 func (h *hangPrePay) PaymentAmount(ctx context.Context, jwt, r string) (model.Amount, error) {
 	<-ctx.Done()
 	return model.Amount{}, ctx.Err()
-}
-func (h *hangPrePay) StartPayment(ctx context.Context, jwt, o string, a float64, r string) (string, error) {
-	<-ctx.Done()
-	return "", ctx.Err()
 }
 
 func TestHangingPrePayStepsStillChargeCardWithinBudget(t *testing.T) {

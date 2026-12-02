@@ -46,6 +46,117 @@
     });
   })();
 
+  // Red lightning in the background: a branching bolt and a red glow every
+  // 8–25 s. On by default (off with prefers-reduced-motion); the topbar button
+  // switches it and the choice is kept like the theme. At most two flashes per
+  // strike, so it stays well under the 3-flashes-per-second limit.
+  (function () {
+    var btn = document.getElementById('storm-toggle');
+    if (!btn) return;
+    var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function get() {
+      try { var v = localStorage.getItem('storm'); if (v === 'on' || v === 'off') return v === 'on'; } catch (e) { /* ignore */ }
+      return !reduced;
+    }
+    var canvas, ctx, flash, timer = 0, raf = 0, on = false;
+    function size() {
+      if (!canvas) return;
+      var d = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(innerWidth * d); canvas.height = Math.round(innerHeight * d);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+    function ensure() {
+      if (canvas) return;
+      canvas = document.createElement('canvas');
+      canvas.className = 'storm';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.insertBefore(canvas, document.body.firstChild);
+      // a faint red veil over the whole page, so a strike shows on the cards too
+      flash = document.createElement('div');
+      flash.className = 'storm-flash';
+      flash.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(flash);
+      ctx = canvas.getContext('2d');
+      size();
+      window.addEventListener('resize', size);
+    }
+    function rnd(a, b) { return a + Math.random() * (b - a); }
+    // jagged path from (x, y) downwards, with side branches
+    function bolt(x, y, len, angle, width, depth, out) {
+      var pts = [[x, y]], steps = Math.max(6, Math.round(len / 18));
+      for (var i = 0; i < steps; i++) {
+        angle += rnd(-0.45, 0.45);
+        angle = Math.max(Math.PI * 0.2, Math.min(Math.PI * 0.8, angle));
+        var seg = len / steps * rnd(0.6, 1.4);
+        x += Math.cos(angle) * seg; y += Math.sin(angle) * seg;
+        pts.push([x, y]);
+        if (depth < 2 && Math.random() < 0.12) {
+          bolt(x, y, len * rnd(0.25, 0.5), angle + (Math.random() < 0.5 ? -1 : 1) * rnd(0.4, 0.9), width * 0.55, depth + 1, out);
+        }
+      }
+      out.push({ pts: pts, w: width });
+      return out;
+    }
+    function draw(paths, glowX, a) {
+      var w = innerWidth, h = innerHeight;
+      ctx.clearRect(0, 0, w, h);
+      flash.style.opacity = a > 0 ? String(a) : '0';
+      if (a <= 0) return;
+      var g = ctx.createRadialGradient(glowX, h * 0.15, 0, glowX, h * 0.15, Math.max(w, h) * 0.9);
+      g.addColorStop(0, 'rgba(255,40,50,' + (0.32 * a) + ')');
+      g.addColorStop(0.5, 'rgba(160,0,20,' + (0.14 * a) + ')');
+      g.addColorStop(1, 'rgba(60,0,10,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      paths.forEach(function (p) {
+        ctx.beginPath();
+        ctx.moveTo(p.pts[0][0], p.pts[0][1]);
+        for (var i = 1; i < p.pts.length; i++) ctx.lineTo(p.pts[i][0], p.pts[i][1]);
+        ctx.shadowColor = 'rgba(255,30,40,' + a + ')'; ctx.shadowBlur = 24;
+        ctx.strokeStyle = 'rgba(255,60,60,' + (0.85 * a) + ')'; ctx.lineWidth = p.w * 2.2; ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(255,225,225,' + a + ')'; ctx.lineWidth = Math.max(1, p.w * 0.7); ctx.stroke();
+      });
+    }
+    function strike() {
+      if (!on || document.hidden) return schedule();
+      var w = innerWidth, h = innerHeight, x = rnd(w * 0.1, w * 0.9);
+      var paths = bolt(x, -10, h * rnd(0.55, 0.95), Math.PI / 2 + rnd(-0.3, 0.3), rnd(2, 3.5), 0, []);
+      var t0 = performance.now();
+      // flash, dip, second flash, fade out (~900 ms)
+      function frame(t) {
+        var e = t - t0, a;
+        if (e < 70) a = 1;
+        else if (e < 150) a = 0.15;
+        else if (e < 230) a = 0.9;
+        else a = Math.max(0, 0.9 * (1 - (e - 230) / 650));
+        draw(paths, x, on ? a : 0);
+        if (on && a > 0) raf = requestAnimationFrame(frame); else { draw(paths, x, 0); schedule(); }
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (on) timer = setTimeout(strike, rnd(8000, 25000));
+    }
+    function apply(v) {
+      on = v;
+      document.documentElement.classList.toggle('storm-off', !v);
+      btn.setAttribute('aria-pressed', v ? 'true' : 'false');
+      var label = 'Pioruny w tle: ' + (v ? 'włączone' : 'wyłączone');
+      btn.setAttribute('aria-label', label + (v ? ' (wyłącz)' : ' (włącz)'));
+      btn.setAttribute('title', label);
+      cancelAnimationFrame(raf); clearTimeout(timer);
+      if (v) { ensure(); timer = setTimeout(strike, 1500); } else if (canvas) { ctx.clearRect(0, 0, innerWidth, innerHeight); flash.style.opacity = '0'; }
+    }
+    apply(get());
+    btn.addEventListener('click', function () {
+      var next = !on;
+      try { localStorage.setItem('storm', next ? 'on' : 'off'); } catch (e) { /* ignore */ }
+      apply(next);
+    });
+  })();
+
   // Level control: the options come from the chosen parking (/settings/levels).
   (function () {
     var parking = document.getElementById('parking_id');
@@ -54,6 +165,9 @@
     if (!parking || !level || !parking.getAttribute('data-levels-url')) return;
     var url = parking.getAttribute('data-levels-url');
     var seq = 0;
+    // model.LevelServiceRandom / LevelServiceRandomLabel
+    var RANDOM = level.getAttribute('data-random') || '@losowe';
+    var RANDOM_LABEL = level.getAttribute('data-random-label') || 'losowe miejsce z serwisu (jak w aplikacji)';
     function say(text) { if (text) { note.textContent = text; note.hidden = false; } else { note.textContent = ''; note.hidden = true; } }
     // Mirrors levelOptions in parkings.go: an exact match wins, then a unique
     // case-insensitive substring match; otherwise one labelled extra option.
@@ -65,9 +179,11 @@
         level.appendChild(o);
       }
       add('', 'dowolny');
+      add(RANDOM, RANDOM_LABEL);
       keep = (keep || '').trim();
       var sel = '', extra = '';
-      if (keep) {
+      if (keep === RANDOM) sel = RANDOM;
+      else if (keep) {
         if (!levels.length) extra = keep;
         else if (levels.indexOf(keep) !== -1) sel = keep;
         else {
@@ -101,6 +217,115 @@
     }
     parking.addEventListener('change', function () { load(''); });
     load(level.getAttribute('data-current') || '');
+  })();
+
+  // Monitor cadence: add/remove window rows and preview the next checks. Mirrors
+  // cadence.Plan (Go): with windows checks run only inside them (first match wins),
+  // jitter, 10 s floor, a wait cut at the next window boundary.
+  (function () {
+    var out = document.getElementById('mon-preview');
+    var every = document.getElementById('mon_every');
+    var jitter = document.getElementById('mon_jitter');
+    var box = document.querySelector('.mon-windows');
+    if (!out || !every || !jitter || !box) return;
+    var add = box.querySelector('.win-add');
+    var max = parseInt(box.getAttribute('data-max'), 10) || 6;
+    var hmRe = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    function rows() { return Array.prototype.slice.call(box.querySelectorAll('.win-row')); }
+    function blank(r) { return Array.prototype.every.call(r.querySelectorAll('input'), function (i) { return i.value.trim() === ''; }); }
+    function syncAdd() {
+      var rs = rows();
+      add.hidden = rs.length >= max || rs.some(blank);
+    }
+    add.addEventListener('click', function () {
+      var rs = rows(), r = rs[rs.length - 1].cloneNode(true);
+      r.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+      rs[rs.length - 1].after(r);
+      syncAdd(); update();
+      r.querySelector('input').focus();
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('.win-del');
+      if (!b) return;
+      var r = b.closest('.win-row');
+      if (rows().length > 1) r.remove(); else r.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+      syncAdd(); update();
+    });
+    function int(v, def) { v = v.trim(); if (v === '') return def; return /^[0-9]+$/.test(v) ? parseInt(v, 10) : NaN; }
+    function rateOK(e, j) { return e >= 10 && e <= 3600 && j >= 0 && j <= 50; }
+    function mins(hm) { return +hm.slice(0, 2) * 60 + +hm.slice(3); }
+    function plan() {
+      var p = { every: int(every.value, NaN), jitter: int(jitter.value, 0), windows: [] };
+      if (!rateOK(p.every, p.jitter)) return 'Interwał: od 10 do 3600 s, rozrzut: od 0 do 50%.';
+      var err = '';
+      rows().forEach(function (r, i) {
+        if (err || blank(r)) return;
+        var v = r.querySelectorAll('input');
+        var w = { from: v[0].value.trim(), to: v[1].value.trim(), every: int(v[2].value, NaN), jitter: int(v[3].value, 0) };
+        if (!hmRe.test(w.from) || !hmRe.test(w.to) || w.from === w.to) { err = 'Okno ' + (i + 1) + ': godziny w formacie GG:MM, początek różny od końca.'; return; }
+        if (!rateOK(w.every, w.jitter)) { err = 'Okno ' + (i + 1) + ': co ile od 10 do 3600 s, rozrzut od 0 do 50%.'; return; }
+        p.windows.push(w);
+      });
+      return err || p;
+    }
+    function inWin(w, m) { var f = mins(w.from), t = mins(w.to); return f < t ? (m >= f && m < t) : (m >= f || m < t); }
+    function active(p, sec) {
+      var m = Math.floor(sec / 60) % 1440;
+      for (var i = 0; i < p.windows.length; i++) if (inWin(p.windows[i], m)) return p.windows[i];
+      return null;
+    }
+    // seconds from sec to the next window start or end
+    function toBoundary(p, sec) {
+      var best = Infinity;
+      p.windows.forEach(function (x) {
+        [x.from, x.to].forEach(function (hm) {
+          var gap = (mins(hm) * 60 - sec % 86400 + 86400) % 86400 || 86400;
+          if (gap < best) best = gap;
+        });
+      });
+      return best;
+    }
+    // the next moment a check runs at or after sec
+    function nextCheck(p, sec) {
+      if (!p.windows.length || active(p, sec)) return sec;
+      return sec + toBoundary(p, sec);
+    }
+    function next(p, sec) {
+      var w = active(p, sec), e = w ? w.every : p.every, j = w ? w.jitter : p.jitter;
+      var d = Math.max(10, Math.round(e * (1 + j / 100 * (2 * Math.random() - 1))));
+      p.windows.forEach(function (x) {
+        [x.from, x.to].forEach(function (hm) {
+          var b = mins(hm) * 60, cur = sec % 86400, gap = (b - cur + 86400) % 86400 || 86400;
+          if (gap < d) d = Math.max(1, gap);
+        });
+      });
+      return d;
+    }
+    function hms(sec) {
+      sec = ((sec % 86400) + 86400) % 86400;
+      var f = function (n) { return ('0' + n).slice(-2); };
+      return f(Math.floor(sec / 3600)) + ':' + f(Math.floor(sec / 60) % 60) + ':' + f(sec % 60);
+    }
+    var n0 = (out.getAttribute('data-now') || '00:00:00').split(':');
+    var start = +n0[0] * 3600 + +n0[1] * 60 + +n0[2];
+    function update() {
+      var p = plan();
+      if (typeof p === 'string') { out.textContent = p; return; }
+      var w = active(p, start), now = hms(start).slice(0, 5), txt;
+      if (!p.windows.length) txt = 'Bez okien: sprawdzanie przez całą dobę co ~' + p.every + ' s' + (p.jitter ? ' ±' + p.jitter + '%' : '') + '.';
+      else if (w) txt = 'Teraz (' + now + ') trwa okno ' + w.from + '–' + w.to + ': co ~' + w.every + ' s' + (w.jitter ? ' ±' + w.jitter + '%' : '') + '.';
+      else txt = 'Teraz (' + now + ') jest poza oknami: monitor nie sprawdza.';
+      txt += ' Przykładowe kolejne sprawdzenia: ';
+      var t = nextCheck(p, start), ts = [];
+      function label(x) { return hms(x) + (Math.floor(x / 86400) > Math.floor(start / 86400) ? ' (jutro)' : ''); }
+      if (t !== start) ts.push(label(t));
+      while (ts.length < 5) { t = nextCheck(p, t + next(p, t)); ts.push(label(t)); }
+      out.textContent = txt + ts.join(', ') + '. Sprawdzanie działa tylko, gdy jest jakiś monitorowany dzień.';
+    }
+    box.addEventListener('input', function () { syncAdd(); update(); });
+    [every, jitter].forEach(function (el) { el.addEventListener('input', update); });
+    syncAdd();
+    update();
   })();
 
   // Reservation range preview: which day the next release would book.
@@ -253,6 +478,33 @@
   tick();
   setInterval(tick, 30000);
 
+  // Activity tabs: "Ostatnie rezerwacje" / "Logi monitora". Without JS both lists
+  // show one under the other. The choice survives the auto-refresh and reloads.
+  function applyTabs() {
+    var sec = document.getElementById('activity');
+    if (!sec) return;
+    var tabs = sec.querySelector('.tabs');
+    if (!tabs) return;
+    var cur = 'tasks';
+    try { cur = sessionStorage.getItem('sk-tab') || 'tasks'; } catch (e) { /* private mode */ }
+    tabs.hidden = false;
+    sec.classList.add('has-tabs');
+    tabs.querySelectorAll('[data-tab]').forEach(function (b) {
+      var on = b.getAttribute('data-tab') === cur;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+      var panel = document.getElementById(b.getAttribute('aria-controls'));
+      if (panel) panel.hidden = !on;
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('#activity [data-tab]') : null;
+    if (!b) return;
+    try { sessionStorage.setItem('sk-tab', b.getAttribute('data-tab')); } catch (err) { /* ignore */ }
+    applyTabs();
+  });
+  applyTabs();
+
   // Auto-refresh of the dashboard sections.
   var IDS = ['kpis', 'calendar', 'activity'];
   var busy = false;
@@ -275,6 +527,7 @@
           var fresh = doc.getElementById(id), cur = document.getElementById(id);
           if (fresh && cur) cur.replaceWith(document.importNode(fresh, true));
         });
+        applyTabs();
         tick();
       })
       .catch(function () { /* keep the current view */ })
