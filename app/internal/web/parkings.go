@@ -155,7 +155,7 @@ func (s *Server) levelsHandler(w http.ResponseWriter, r *http.Request, _ string)
 	writeJSON(w, http.StatusOK, map[string]any{"levels": levels})
 }
 
-// validLevel accepts "" (any level), model.LevelServiceRandom or the
+// validLevel accepts model.LevelServiceRandom or the
 // service's own level text: printable, at most maxLevelLen characters.
 func validLevel(l string) bool {
 	if utf8.RuneCountInString(l) > maxLevelLen || !utf8.ValidString(l) {
@@ -177,18 +177,19 @@ type levelOpt struct {
 
 const levelUnknownSuffix = " (zapisany, nie występuje na parkingu)"
 
-// levelOptions builds the level select. A stored value that is not an exact
+// levelOptions builds the level select: the service's random spot (also for an
+// empty stored value) and the parking's levels. A stored value that is not an exact
 // option but a case-insensitive substring of exactly one fetched level selects
 // that level (the next save stores its full text); a value matching none (or
 // several) is kept as one extra option labelled as not present on the parking.
 // With no fetched list the stored value is shown as is.
 func levelOptions(fetched []string, stored string) []levelOpt {
 	stored = strings.TrimSpace(stored)
-	random := stored == model.LevelServiceRandom
-	out := []levelOpt{{"", "dowolny", stored == ""}, {model.LevelServiceRandom, model.LevelServiceRandomLabel, random}}
+	random := stored == "" || stored == model.LevelServiceRandom
+	out := []levelOpt{{model.LevelServiceRandom, model.LevelServiceRandomLabel, random}}
 	sel := ""
 	extra := ""
-	if stored != "" && !random {
+	if !random {
 		switch {
 		case len(fetched) == 0:
 			extra = stored

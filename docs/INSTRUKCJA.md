@@ -160,9 +160,9 @@ W karcie **Ustawienia** uzupełnij po kolei:
 
 1. **Parking.** Wybierz parking z listy (lista jest pobierana z serwisu, widzisz tylko parkingi, do których masz dostęp). Jeśli lista się nie wczytuje, rozwiń **Zaawansowane** i wpisz identyfikator parkingu (GUID, 36 znaków) w polu „Identyfikator parkingu (ręcznie)". Wpisany ręcznie ma pierwszeństwo przed listą.
 2. **Godzina otwarcia rezerwacji** (GG:MM, czas polski, domyślnie 11:00). To godzina, o której serwis otwiera rezerwację nowego dnia. Sprawdź ją w aplikacji serwisu: zobacz, o której pojawiają się miejsca na dzień odległy o 28 dni. Wpisz tę godzinę dokładnie, bo SpotKeeper nie pobiera jej z serwisu. Pod nią ustawiasz **Zasięg rezerwacji** (1–90 dni, domyślnie 28): ile dni po dniu uruchomienia przypada rezerwowany dzień. Pod polem od razu widać podgląd: kiedy będzie najbliższe uruchomienie i na jaki dzień.
-3. **Kwota płatności** (zł, domyślnie 15). To kwota zapasowa: po rezerwacji SpotKeeper pobiera cenę z serwisu (jak aplikacja mobilna) i płaci nią, a wpisaną kwotę używa tylko wtedy, gdy serwis jej nie poda. Dozwolone: od 0,01 do 1000 zł (separator może być kropką albo przecinkiem).
+3. **Kwota płatności** (zł, domyślnie 15). To kwota zapasowa: po rezerwacji SpotKeeper pobiera cenę z serwisu (jak aplikacja mobilna) i płaci nią, a wpisaną kwotę używa tylko wtedy, gdy serwis jej nie poda. Dozwolone: od 0,01 do 1000 zł (separator może być kropką albo przecinkiem). Pod nią jest **Limit czasu żądania rezerwacji** (5–60 s, domyślnie 20): tyle SpotKeeper czeka na odpowiedź serwisu na jedno żądanie, zanim zacznie kolejną próbę.
 4. **Numer rejestracyjny.** Taki sam jak przy samochodzie w aplikacji serwisu (spacje i wielkość liter nie mają znaczenia).
-5. **Poziom.** „dowolny" albo konkretny poziom parkingu. Lista poziomów jest pobierana z dnia, w którym jest najwięcej wolnych miejsc. Jeśli akurat nic nie jest wolne, lista bywa pusta. Zapisany wcześniej poziom zostaje wtedy zachowany. Poziom działa jak filtr tekstowy (wielkość liter nie ma znaczenia). Miejsca dla niepełnosprawnych, z ładowarką i mini-EV są zawsze pomijane. Spośród pasujących wolnych miejsc SpotKeeper losuje jedno.
+5. **Poziom.** „losowe miejsce z serwisu (jak w aplikacji)" albo konkretny poziom wybranego parkingu (np. nadziemny lub podziemny). Lista poziomów jest pobierana z dnia, w którym jest najwięcej wolnych miejsc. Jeśli akurat nic nie jest wolne, lista bywa pusta. Zapisany wcześniej poziom zostaje wtedy zachowany. Poziom działa jak filtr tekstowy (wielkość liter nie ma znaczenia). Miejsca dla niepełnosprawnych, z ładowarką i mini-EV są zawsze pomijane. Spośród pasujących wolnych miejsc SpotKeeper losuje jedno.
 6. **Dni rezerwacji.** Zaznacz dni tygodnia, **na które** chcesz mieć miejsce. Dzień, na który rezerwujesz, przypada tyle dni po dniu uruchomienia, ile wynosi zasięg rezerwacji (przy domyślnych 28 dniach w poniedziałek rezerwacja otwiera dzień za 28 dni, czyli też poniedziałek). Gdy nic nie zaznaczysz, nic nie będzie rezerwowane.
 7. **Aktywne.** Włącznik automatu. Po pierwszym uruchomieniu jest włączony.
 8. **Pomijaj święta.** Gdy włączone, w polskie dni ustawowo wolne automat nie rezerwuje.
@@ -183,7 +183,7 @@ Kliknij **Sprawdź konfigurację** (strona `/check`), potem **Sprawdź**. Kontro
 | Logowanie do serwisu | czy `ACCOUNT_LOGIN` i `ACCOUNT_PASSWORD` działają | popraw login, hasło lub `API_DOMAIN` w `docker-compose.yml`, potem `docker compose up -d` |
 | Pojazd i karta | czy w serwisie jest samochód z tym numerem i aktywna karta | dodaj samochód lub kartę w aplikacji serwisu albo popraw numer w Ustawieniach |
 | Parking | czy parking odpowiada | sprawdź parking i to, czy konto ma do niego dostęp |
-| Poziom | czy wybrany poziom istnieje na parkingu | wybierz inny poziom albo „dowolny" (gdy nie ma wolnych miejsc, krok przechodzi z ostrzeżeniem) |
+| Poziom | czy wybrany poziom istnieje na parkingu | wybierz inny poziom albo „losowe miejsce z serwisu" (gdy nie ma wolnych miejsc, krok przechodzi z ostrzeżeniem) |
 | Turnstile | czy usługa `turnstile` zwraca token | sprawdź `docker compose ps` i `docker compose logs turnstile` (patrz [Rozwiązywanie problemów](#rozwiązywanie-problemów)) |
 
 Gdy wszystkie kroki mają ✓, pojawia się „Konfiguracja poprawna". Gotowe: SpotKeeper będzie rezerwował sam.
@@ -224,13 +224,13 @@ Logi: `docker compose logs -f spotkeeper` oraz `docker compose logs -f turnstile
 | „Zaloguj się" odrzuca hasło | to hasło do panelu (`APP_PASSWORD`), nie do serwisu; po 5 błędach blokada na 15 min | wpisz wartość z pliku; poczekaj 15 minut |
 | Po zmianie `APP_PASSWORD` panel wylogował | zmiana hasła unieważnia wszystkie sesje | zaloguj się nowym hasłem |
 | Lista parkingów pusta lub „Nie udało się pobrać listy parkingów" | błędny login/hasło/domena albo serwis nie odpowiada | uruchom Sprawdź konfigurację; w razie potrzeby wpisz GUID ręcznie (Zaawansowane) |
-| Lista poziomów pusta | brak wolnych miejsc w żadnym dniu | to normalne; zapisany poziom jest zachowany, lub wybierz „dowolny" |
+| Lista poziomów pusta | brak wolnych miejsc w żadnym dniu | to normalne; zapisany poziom jest zachowany, lub wybierz „losowe miejsce z serwisu" |
 | Kontrola: ✗ Logowanie | zły login/hasło lub domena | popraw `ACCOUNT_LOGIN`, `ACCOUNT_PASSWORD`, `API_DOMAIN`; `docker compose up -d` |
 | Kontrola: ✗ Pojazd i karta | brak samochodu o tym numerze lub aktywnej karty | dodaj w aplikacji serwisu albo popraw numer w Ustawieniach |
 | Kontrola: ✗ Parking | zły parking lub brak dostępu | wybierz parking z listy; poproś administratora o dostęp |
 | Kontrola: ✗ Turnstile | `turnstile` nie działa lub zły `TURNSTILE_URL` | `docker compose ps`, `docker compose logs turnstile` |
 | Nic się nie rezerwuje o godzinie otwarcia | „Aktywne" wyłączone, brak zaznaczonych dni, zła godzina, urlop/święto, komputer wyłączony | sprawdź kartę Stan („Następna rezerwacja automatyczna"), Ustawienia i `docker compose ps` |
-| Status „nieudana", szczegóły „Reservation failed after 10 attempts" lub „budget exhausted" | nie było wolnych miejsc (pasujących do poziomu) w czasie prób | rozważ poziom „dowolny"; sprawdź godzinę otwarcia |
+| Status „nieudana", szczegóły „Reservation failed after 10 attempts" lub „budget exhausted" | nie było wolnych miejsc (pasujących do poziomu) w czasie prób | rozważ poziom „losowe miejsce z serwisu"; sprawdź godzinę otwarcia |
 | Status „nieudana", „Context verification failed: ..." | usługa `turnstile` nie dostarczyła tokenu | `docker compose logs turnstile` |
 | Status „niepotwierdzona" | serwis nie potwierdził płatności | poczekaj na kontrole po 5 i 30 min; potem sprawdź w aplikacji serwisu; upewnij się, że kwota zgadza się z ceną miejsca |
 | Status „pominięto" | urlop, święto lub masz już rezerwację na ten dzień | nic, to nie błąd |

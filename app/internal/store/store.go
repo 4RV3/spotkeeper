@@ -68,7 +68,9 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	// "any level" is no longer offered: the service's random spot takes its place
+	_, err := db.Exec(`UPDATE users SET level=? WHERE level=''`, model.LevelServiceRandom)
+	return err
 }
 
 // Close closes the database.

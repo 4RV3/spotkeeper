@@ -49,10 +49,10 @@ type Tokener interface {
 
 const (
 	defaultAmount = 15.0
-	// the service answers a reservation in well under a second; a hung call must
-	// not eat the seconds right after the release
-	reserveTimeout = 8 * time.Second
-	code106Backoff = 3 * time.Second
+	// right after the release the service takes 6 s or more to answer a
+	// reservation; giving up costs a new token (~8 s) and another slow call
+	defaultReserveTimeout = 20 * time.Second
+	code106Backoff        = 3 * time.Second
 	// already106 consecutive 106 answers mean the user already holds a reservation
 	// for that time (one alone can be transient, as in the original workflow)
 	already106   = 2
@@ -106,6 +106,9 @@ type Engine struct {
 	Relogin func(ctx context.Context, login string) (string, error)
 	// Amount, if set and > 0, overrides cfg.PaymentAmount at each payment.
 	Amount func() float64
+	// ReserveTimeout, if set and > 0, limits one reservation request (read once
+	// per Run); otherwise defaultReserveTimeout.
+	ReserveTimeout func() time.Duration
 	// Events, if set, receives the steps of every run for the log shown in the
 	// panel (level "info", "ok", "warn" or "error"). It must not block.
 	Events func(at time.Time, level, text string)
@@ -124,6 +127,8 @@ type runStats struct {
 	firstResNs atomic.Int64 // ns since base, +1; 0 = none
 	minted     atomic.Int64
 	relogged   bool // Relogin already used in this run (run goroutine only)
+
+	limit time.Duration // of one reservation request
 
 	// where the run's time went (real clock, run goroutine only)
 	offers, tokens, reserves, payment time.Duration
@@ -242,6 +247,12 @@ func (e *Engine) Run(ctx context.Context, job model.Job) model.Result {
 		}
 	}
 	st.base = e.Now()
+	st.limit = defaultReserveTimeout
+	if e.ReserveTimeout != nil {
+		if d := e.ReserveTimeout(); d > 0 {
+			st.limit = d
+		}
+	}
 	level := job.Level
 	switch level {
 	case "":
@@ -249,7 +260,7 @@ func (e *Engine) Run(ctx context.Context, job model.Job) model.Result {
 	case model.LevelServiceRandom:
 		level = model.LevelServiceRandomLabel
 	}
-	e.event(&job, "info", "start rezerwacji, poziom: %s, limit czasu żądania rezerwacji: %s", level, secs(reserveTimeout))
+	e.event(&job, "info", "start rezerwacji, poziom: %s, limit czasu żądania rezerwacji: %s", level, secs(st.limit))
 	r := e.run(ctx, &job, st)
 	e.summary(&job, st, r)
 	first := int64(-1)
@@ -391,7 +402,7 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 			d0 = 0
 		}
 		st.firstResNs.CompareAndSwap(0, int64(d0)+1)
-		rc, cancel := context.WithTimeout(ctx, reserveTimeout)
+		rc, cancel := context.WithTimeout(ctx, st.limit)
 		var resID string
 		t0 = time.Now()
 		err = e.withRelogin(ctx, job, st, func(jwt string) (err error) {
@@ -420,7 +431,7 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		// the original workflow re-picks randomly among all spots, including one that just
 		// failed; free the spot again for ourselves and our siblings.
 		if ctx.Err() == nil {
-			e.event(job, "warn", "próba %d/%d: rezerwacja %s (%s od startu)", attempt, max, reserveFailure(err, reserveTook), e.sinceStart(st))
+			e.event(job, "warn", "próba %d/%d: rezerwacja %s (%s od startu)", attempt, max, reserveFailure(err, reserveTook, st.limit), e.sinceStart(st))
 		}
 		e.claims.Release(job.Day, spot.ID)
 		delete(rejected, spot.ID)

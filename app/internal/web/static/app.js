@@ -178,7 +178,6 @@
         o.value = value; o.textContent = label;
         level.appendChild(o);
       }
-      add('', 'dowolny');
       add(RANDOM, RANDOM_LABEL);
       keep = (keep || '').trim();
       var sel = '', extra = '';
@@ -193,7 +192,7 @@
       }
       levels.forEach(function (l) { add(l, l); });
       if (extra) add(extra, levels.length ? extra + ' (zapisany, nie występuje na parkingu)' : extra);
-      level.value = sel || extra || '';
+      level.value = sel || extra || RANDOM;
     }
     function load(keep) {
       var id = ++seq;
@@ -207,7 +206,7 @@
           if (id !== seq) return;
           var levels = (data && data.levels) || [];
           fill(levels, keep);
-          say(levels.length ? '' : 'Poziomy niedostępne — brak wolnych miejsc do sprawdzenia; ' + (keep ? 'zachowano zapisany poziom.' : 'zostanie użyty dowolny poziom.'));
+          say(levels.length ? '' : 'Poziomy niedostępne — brak wolnych miejsc do sprawdzenia; ' + (keep ? 'zachowano zapisany poziom.' : 'zostaje losowe miejsce z serwisu.'));
         })
         .catch(function () {
           if (id !== seq) return;

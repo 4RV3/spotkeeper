@@ -45,7 +45,7 @@ func (e *Engine) sinceStart(st *runStats) string {
 }
 
 // reserveFailure says in Polish why a reservation request sent took ago failed.
-func reserveFailure(err error, took time.Duration) string {
+func reserveFailure(err error, took, limit time.Duration) string {
 	var ae *model.APIError
 	switch {
 	case errors.As(err, &ae) && ae.Code == 106:
@@ -53,7 +53,7 @@ func reserveFailure(err error, took time.Duration) string {
 	case errors.As(err, &ae):
 		return fmt.Sprintf("odrzucona po %s: kod %d, HTTP %d, %s", secs(took), ae.Code, ae.HTTPStatus, shortErr(err))
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Sprintf("przerwana po %s: serwis nie odpowiedział w limicie %s", secs(took), secs(reserveTimeout))
+		return fmt.Sprintf("przerwana po %s: serwis nie odpowiedział w limicie %s", secs(took), secs(limit))
 	}
 	return fmt.Sprintf("błąd połączenia po %s: %s", secs(took), shortErr(err))
 }

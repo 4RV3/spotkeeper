@@ -16,6 +16,8 @@ type AppSettings struct {
 	PaymentAmount float64
 	// AheadDays is how many days ahead of the release day the reservation targets.
 	AheadDays int
+	// ReserveTimeoutSec is how long one reservation request may take.
+	ReserveTimeoutSec int
 	// MonitorPlan is how often the freed-spot monitor checks availability.
 	MonitorPlan cadence.Plan
 }
@@ -27,17 +29,25 @@ const (
 	MaxAheadDays     = 90
 )
 
+// Default and allowed range of AppSettings.ReserveTimeoutSec.
 const (
-	keyParkingID     = "parking_id"
-	keyReleaseTime   = "release_time"
-	keyPaymentAmount = "payment_amount"
-	keyAheadDays     = "ahead_days"
-	keyMonitorPlan   = "monitor_plan"
+	DefaultReserveTimeoutSec = 20
+	MinReserveTimeoutSec     = 5
+	MaxReserveTimeoutSec     = 60
+)
+
+const (
+	keyReserveTimeout = "reserve_timeout_s"
+	keyParkingID      = "parking_id"
+	keyReleaseTime    = "release_time"
+	keyPaymentAmount  = "payment_amount"
+	keyAheadDays      = "ahead_days"
+	keyMonitorPlan    = "monitor_plan"
 )
 
 // AppSettings returns the stored settings; missing keys fall back to defaults.
 func (s *Store) AppSettings() (AppSettings, error) {
-	out := AppSettings{ReleaseTime: "11:00", PaymentAmount: 15, AheadDays: DefaultAheadDays, MonitorPlan: cadence.Default()}
+	out := AppSettings{ReleaseTime: "11:00", PaymentAmount: 15, AheadDays: DefaultAheadDays, ReserveTimeoutSec: DefaultReserveTimeoutSec, MonitorPlan: cadence.Default()}
 	v, err := s.GetSetting(keyParkingID)
 	if err == nil {
 		out.ParkingID = v
@@ -71,6 +81,18 @@ func (s *Store) AppSettings() (AppSettings, error) {
 	} else if !errors.Is(err, model.ErrNotFound) {
 		return out, err
 	}
+	v, err = s.GetSetting(keyReserveTimeout)
+	if err == nil {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return out, err
+		}
+		if n >= MinReserveTimeoutSec && n <= MaxReserveTimeoutSec {
+			out.ReserveTimeoutSec = n
+		}
+	} else if !errors.Is(err, model.ErrNotFound) {
+		return out, err
+	}
 	v, err = s.GetSetting(keyMonitorPlan)
 	if err == nil {
 		// a broken stored plan must not stop the app: fall back to the default
@@ -95,6 +117,11 @@ func (s *Store) SaveAppSettings(a AppSettings) error {
 	}
 	if a.AheadDays >= MinAheadDays && a.AheadDays <= MaxAheadDays {
 		if err := s.SetSetting(keyAheadDays, strconv.Itoa(a.AheadDays)); err != nil {
+			return err
+		}
+	}
+	if a.ReserveTimeoutSec >= MinReserveTimeoutSec && a.ReserveTimeoutSec <= MaxReserveTimeoutSec {
+		if err := s.SetSetting(keyReserveTimeout, strconv.Itoa(a.ReserveTimeoutSec)); err != nil {
 			return err
 		}
 	}

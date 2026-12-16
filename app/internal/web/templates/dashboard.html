@@ -66,7 +66,7 @@
 <li><span class="cell sample-tile today legend-today" aria-hidden="true"><span class="num">8</span></span><span>dziś (wyróżniona ramka)</span></li>
 <li><span class="cell sample-tile past legend-past" aria-hidden="true"><span class="num">3</span></span><span>dzień, który już minął</span></li>
 <li><span class="cell sample-tile off legend-off" aria-hidden="true"><span class="num">7</span></span><span>dzień wolny — weekend lub święto (nazwa w kratce), przekreślony numer</span></li>
-<li><span class="cell sample-tile"><span class="badges"><span class="badge auto">{{mark "auto"}}<span class="lbl">auto</span></span></span></span><span>rezerwacja automatyczna o {{.Release}} (zaplanowana: kropka i pasek z lewej), poziom: <strong>{{if .LevelSel}}{{.LevelSel}}{{else}}dowolny{{end}}</strong></span></li>
+<li><span class="cell sample-tile"><span class="badges"><span class="badge auto">{{mark "auto"}}<span class="lbl">auto</span></span></span></span><span>rezerwacja automatyczna o {{.Release}} (zaplanowana: kropka i pasek z lewej), poziom: <strong>{{.LevelSel}}</strong></span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge monitor">{{mark "monitor"}}<span class="lbl">monitor</span></span></span></span><span>monitor: dzień już otwarty do rezerwacji, obserwowany co minutę — pierwsze zwolnione miejsce (dowolny poziom) zostanie od razu zarezerwowane i opłacone</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge vac">{{mark "vac"}}<span class="lbl">urlop</span></span></span></span><span>urlop: automat pominie ten dzień</span></li>
 </ul>
@@ -128,6 +128,9 @@
 <p id="ahead-preview" class="muted hint" data-today="{{.NowDay}}" data-now="{{.NowHM}}" aria-live="polite">O godzinie otwarcia automat rezerwuje dzień przypadający tyle dni później.</p>
 <label for="amount">Kwota płatności (zł)</label>
 <input type="text" id="amount" name="amount" value="{{.Amount}}" inputmode="decimal">
+<label for="reserve_timeout">Limit czasu żądania rezerwacji (s)</label>
+<input type="number" id="reserve_timeout" name="reserve_timeout" value="{{.App.ReserveTimeoutSec}}" min="5" max="60" step="1" inputmode="numeric">
+<p class="muted hint">Tyle czekam na odpowiedź serwisu na jedno żądanie rezerwacji, zanim zacznę kolejną próbę. Tuż po otwarciu serwis odpowiada wolno (ok. 6 s lub dłużej), a ponowna próba to kilkanaście sekund straty.</p>
 <h3>Samochód</h3>
 <label for="plate">Numer rejestracyjny</label>
 <input type="text" id="plate" name="plate" value="{{.Settings.Plate}}" required>

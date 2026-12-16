@@ -83,7 +83,7 @@ func build(cfg config.Config) (*app, error) {
 	}
 	// The single account's row must exist: tasks and days off hang on it.
 	if _, err := st.GetUser(cfg.Login); errors.Is(err, model.ErrNotFound) {
-		err = st.UpsertUser(model.User{Login: cfg.Login, Active: true})
+		err = st.UpsertUser(model.User{Login: cfg.Login, Level: model.LevelServiceRandom, Active: true})
 		if err != nil {
 			st.Close()
 			return nil, fmt.Errorf("create user: %w", err)
@@ -129,6 +129,7 @@ func build(cfg config.Config) (*app, error) {
 	}, engine.NewClaims())
 	amount := func() float64 { return settings().PaymentAmount }
 	eng.Amount = amount
+	eng.ReserveTimeout = func() time.Duration { return time.Duration(settings().ReserveTimeoutSec) * time.Second }
 	// A session that expires mid-run (HTTP 401) gets one fresh login.
 	eng.Relogin = func(ctx context.Context, login string) (string, error) {
 		prep.Invalidate(login)

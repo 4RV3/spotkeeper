@@ -38,6 +38,7 @@ var flashTexts = map[string]string{
 	"invalid_release": "Nieprawidłowa godzina (format GG:MM).",
 	"invalid_ahead":   "Zasięg rezerwacji musi być liczbą dni od 1 do 90.",
 	"invalid_amount":  "Kwota musi być większa od 0 i nie większa niż 1000 zł.",
+	"invalid_timeout": "Limit czasu żądania rezerwacji musi być liczbą sekund od 5 do 60.",
 	"invalid_monitor": "Nie zapisano ustawień monitora: interwał od 10 do 3600 s, rozrzut od 0 do 50%, okna w formacie GG:MM (początek różny od końca, najwyżej 6 okien).",
 	"error":           "Wystąpił błąd. Spróbuj ponownie.",
 }
@@ -397,9 +398,9 @@ func winRows(p cadence.Plan) []cadence.Window {
 	return rows
 }
 
-// levelLabel is how a stored level is shown ("" = any level).
+// levelLabel is how a stored level is shown.
 func levelLabel(l string) string {
-	if l == model.LevelServiceRandom {
+	if l == "" || l == model.LevelServiceRandom {
 		return model.LevelServiceRandomLabel
 	}
 	return l
@@ -472,6 +473,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 		}
 		app.AheadDays = n
 	}
+	if r.PostForm.Has("reserve_timeout") {
+		n, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("reserve_timeout")))
+		if err != nil || n < store.MinReserveTimeoutSec || n > store.MaxReserveTimeoutSec {
+			redirectMsg(w, r, "invalid_timeout")
+			return
+		}
+		app.ReserveTimeoutSec = n
+	}
 	if r.PostForm.Has("mon_every") {
 		p, ok := parsePlan(r.PostForm)
 		if !ok {
@@ -490,6 +499,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 	}
 	plate := strings.ToUpper(strings.TrimSpace(r.PostFormValue("plate")))
 	level := strings.TrimSpace(r.PostFormValue("level"))
+	if level == "" {
+		level = model.LevelServiceRandom
+	}
 	ip := strings.TrimSpace(r.PostFormValue("ip"))
 	if plate == "" || len(plate) > 16 || !validLevel(level) || !validIP(ip) {
 		redirectMsg(w, r, "invalid")

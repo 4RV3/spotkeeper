@@ -162,9 +162,9 @@ In the **Ustawienia** card fill in, in order:
 
 1. **Parking.** Pick a parking from the list (it is fetched from the service; you only see parkings your account can access). If the list does not load, expand **Zaawansowane** (Advanced) and enter the parking identifier (GUID, 36 characters) in "Identyfikator parkingu (ręcznie)". A manually entered one takes precedence over the list.
 2. **Booking opening time** ("Godzina otwarcia rezerwacji", HH:MM, Polish time, 11:00 by default). This is when the service opens booking for a new day. Check it in the service's app: see when spots for the day 28 days ahead appear. Enter exactly that time, because SpotKeeper does not read it from the service. Below it you set the **booking range** ("Zasięg rezerwacji", 1–90 days, 28 by default): how many days after the run day the booked day falls. A preview under the field shows the next run and the day it will book.
-3. **Payment amount** ("Kwota płatności", PLN, default 15). This is a fallback: after booking SpotKeeper reads the price from the service (as the mobile app does) and pays it; the amount you enter is used only when the service does not return one. Allowed: 0.01 to 1000 (decimal point or comma).
+3. **Payment amount** ("Kwota płatności", PLN, default 15). This is a fallback: after booking SpotKeeper reads the price from the service (as the mobile app does) and pays it; the amount you enter is used only when the service does not return one. Allowed: 0.01 to 1000 (decimal point or comma). Below it is the **booking request time limit** ("Limit czasu żądania rezerwacji", 5–60 s, 20 by default): how long SpotKeeper waits for the service to answer one request before it starts another attempt.
 4. **Registration number.** The same as the car in the service's app (spaces and letter case do not matter).
-5. **Level.** "dowolny" (any) or a specific level of the parking. The level list is fetched from the day with the most free spots. If nothing is free at the moment, the list can be empty. A previously saved level is then kept. The level works as a text filter (case-insensitive). Handicapped, charger and mini-EV spots are always skipped. Among the matching free spots, SpotKeeper picks one at random.
+5. **Level.** "losowe miejsce z serwisu (jak w aplikacji)" (the spot the service draws, as in the mobile app) or a specific level of the chosen parking. The level list is fetched from the day with the most free spots. If nothing is free at the moment, the list can be empty. A previously saved level is then kept. The level works as a text filter (case-insensitive). Handicapped, charger and mini-EV spots are always skipped. Among the matching free spots, SpotKeeper picks one at random.
 6. **Booking days.** Tick the weekdays **for which** you want a spot. The day that gets booked is the booking range after the day the automation runs (with the default 28 days, on a Monday the booking opens the day 28 days ahead, which is also a Monday). If you tick nothing, nothing will be booked.
 7. **Active.** The automation switch. It is on after the first start.
 8. **Skip holidays** ("Pomijaj święta"). When on, the automation does not book on Polish public holidays.
@@ -185,7 +185,7 @@ Click **Sprawdź konfigurację** (page `/check`), then **Sprawdź**. The check n
 | Logowanie do serwisu (Service login) | that `ACCOUNT_LOGIN` and `ACCOUNT_PASSWORD` work | fix the login, password or `API_DOMAIN` in `docker-compose.yml`, then `docker compose up -d` |
 | Pojazd i karta (Vehicle and card) | that the service has a car with this number and an active card | add the car or card in the service's app, or fix the number in Settings |
 | Parking | that the parking responds | check the parking and that the account has access to it |
-| Poziom (Level) | that the chosen level exists at the parking | pick another level or "dowolny" (when no spots are free, the step passes with a warning) |
+| Poziom (Level) | that the chosen level exists at the parking | pick another level or "losowe miejsce z serwisu" (when no spots are free, the step passes with a warning) |
 | Turnstile | that the `turnstile` service returns a token | check `docker compose ps` and `docker compose logs turnstile` (see [Troubleshooting](#troubleshooting)) |
 
 When all steps show ✓, "Konfiguracja poprawna" (configuration correct) appears. You are done: SpotKeeper will book on its own.
@@ -226,13 +226,13 @@ Logs: `docker compose logs -f spotkeeper` and `docker compose logs -f turnstile`
 | "Zaloguj się" rejects the password | that is the panel password (`APP_PASSWORD`), not the service one; after 5 failures a 15 min block | enter the value from the file; wait 15 minutes |
 | The panel logged you out after changing `APP_PASSWORD` | changing it invalidates all sessions | log in with the new password |
 | Parking list empty or "Nie udało się pobrać listy parkingów" | wrong login/password/domain or the service is not responding | run the configuration check; if needed enter the GUID manually (Advanced) |
-| Level list empty | no free spots on any day | normal; the saved level is kept, or choose "dowolny" |
+| Level list empty | no free spots on any day | normal; the saved level is kept, or choose "losowe miejsce z serwisu" |
 | Check: ✗ Logowanie | wrong login/password or domain | fix `ACCOUNT_LOGIN`, `ACCOUNT_PASSWORD`, `API_DOMAIN`; `docker compose up -d` |
 | Check: ✗ Pojazd i karta | no car with that number or no active card | add them in the service's app or fix the number in Settings |
 | Check: ✗ Parking | wrong parking or no access | pick the parking from the list; ask the administrator for access |
 | Check: ✗ Turnstile | `turnstile` is not running or `TURNSTILE_URL` is wrong | `docker compose ps`, `docker compose logs turnstile` |
 | Nothing is booked at the opening time | "Aktywne" is off, no days ticked, wrong time, day off/holiday, computer off | check the status card ("Następna rezerwacja automatyczna"), Settings and `docker compose ps` |
-| Status "nieudana", details "Reservation failed after 10 attempts" or "budget exhausted" | there were no free spots (matching the level) during the attempts | consider level "dowolny"; check the opening time |
+| Status "nieudana", details "Reservation failed after 10 attempts" or "budget exhausted" | there were no free spots (matching the level) during the attempts | consider level "losowe miejsce z serwisu"; check the opening time |
 | Status "nieudana", "Context verification failed: ..." | the `turnstile` service did not deliver a token | `docker compose logs turnstile` |
 | Status "niepotwierdzona" | the service did not confirm the payment | wait for the checks after 5 and 30 min; then check in the service's app; make sure the amount matches the spot price |
 | Status "pominięto" | day off, holiday, or you already have a booking for that day | nothing, it is not an error |
