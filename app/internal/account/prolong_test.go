@@ -3,7 +3,6 @@ package account
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -140,8 +139,8 @@ func TestPastHalfLifetimeProlongsAndKeepsVehicle(t *testing.T) {
 		t.Fatalf("vehicle/card re-resolved within the hour: %d", pc.vehCalls)
 	}
 	// the prolonged session is fresh again: no further call
-	n, last := len(pc.prolongs), fmt.Sprintf("jwt-p%d", len(pc.prolongs))
-	if jwt, _ := p.Session(context.Background(), user.Login); jwt != last || len(pc.prolongs) != n || pc.logins != 1 {
+	n := len(pc.prolongs)
+	if jwt, _ := p.Session(context.Background(), user.Login); jwt != "jwt-p1" || len(pc.prolongs) != n || pc.logins != 1 {
 		t.Fatal(jwt, pc.prolongs)
 	}
 }
