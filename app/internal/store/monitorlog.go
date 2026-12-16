@@ -9,7 +9,7 @@ import (
 )
 
 // MonitorLogKeep is how many monitor log lines are kept.
-const MonitorLogKeep = 500
+const MonitorLogKeep = 2000
 
 // AddMonitorEvent appends a monitor log line; a repeat of the latest line (same
 // level and text) only bumps its count and time.

@@ -160,17 +160,17 @@ After logging in you will see the status, the calendar, the booking history and 
 
 In the **Ustawienia** card fill in, in order:
 
-1. **Parking.** Pick a parking from the list (it is fetched from the service; you only see parkings your account can access). If the list does not load, expand **Zaawansowane** (Advanced) and enter the parking identifier (GUID, 36 characters) in "Identyfikator parkingu (ręcznie)". A manually entered one takes precedence over the list.
+1. **Parking.** Click **Pobierz parkingi i poziomy z serwisu** (fetch parkings and levels) and pick a parking from the list (click again after changing the parking to fetch its levels; the panel never contacts the service by itself; you only see parkings your account can access). If the list does not load, expand **Zaawansowane** (Advanced) and enter the parking identifier (GUID, 36 characters) in "Identyfikator parkingu (ręcznie)". A manually entered one takes precedence over the list.
 2. **Booking opening time** ("Godzina otwarcia rezerwacji", HH:MM, Polish time, 11:00 by default). This is when the service opens booking for a new day. Check it in the service's app: see when spots for the day 28 days ahead appear. Enter exactly that time, because SpotKeeper does not read it from the service. Below it you set the **booking range** ("Zasięg rezerwacji", 1–90 days, 28 by default): how many days after the run day the booked day falls. A preview under the field shows the next run and the day it will book.
-3. **Payment amount** ("Kwota płatności", PLN, default 15). This is a fallback: after booking SpotKeeper reads the price from the service (as the mobile app does) and pays it; the amount you enter is used only when the service does not return one. Allowed: 0.01 to 1000 (decimal point or comma).
+3. **Payment amount** ("Kwota płatności", PLN, default 15). This is a fallback: after booking SpotKeeper reads the price from the service (as the mobile app does) and pays it; the amount you enter is used only when the service does not return one. Allowed: 0.01 to 1000 (decimal point or comma). Below it is the **booking request time limit** ("Limit czasu żądania rezerwacji", 5–60 s, 20 by default): how long SpotKeeper waits for the service to answer one request before it starts another attempt.
 4. **Registration number.** The same as the car in the service's app (spaces and letter case do not matter).
-5. **Level.** "dowolny" (any) or a specific level of the parking. The level list is fetched from the day with the most free spots. If nothing is free at the moment, the list can be empty. A previously saved level is then kept. The level works as a text filter (case-insensitive). Handicapped, charger and mini-EV spots are always skipped. Among the matching free spots, SpotKeeper picks one at random.
+5. **Level.** "losowe miejsce z serwisu (jak w aplikacji)" (the spot the service draws, as in the mobile app) or a specific level of the chosen parking. The level list is fetched from the day with the most free spots. If nothing is free at the moment, the list can be empty. A previously saved level is then kept. The level works as a text filter (case-insensitive). Handicapped, charger and mini-EV spots are always skipped. Among the matching free spots, SpotKeeper picks one at random.
 6. **Booking days.** Tick the weekdays **for which** you want a spot. The day that gets booked is the booking range after the day the automation runs (with the default 28 days, on a Monday the booking opens the day 28 days ahead, which is also a Monday). If you tick nothing, nothing will be booked.
 7. **Active.** The automation switch. It is on after the first start.
 8. **Skip holidays** ("Pomijaj święta"). When on, the automation does not book on Polish public holidays.
 9. **Days off.** In the calendar click "+ urlop" on a day to skip it (click "× urlop" to remove it). The button appears only on days the automation would book and whose booking has not opened yet (up to a year ahead).
 10. **Freed-spot monitor.** Days already open for booking (today up to the furthest open day) have a "+ monitor" button in the calendar. SpotKeeper checks free spots on watched days (by default every 60 s ±20%) and when one frees up it books it at once (any level) and pays; the monitor then switches off. A failed attempt lengthens the wait (1 to 30 minutes) and 10 failures in a row switch the monitor off. The furthest day opens at the booking opening time ("od HH:MM" label). "× monitor" stops watching the day. Such bookings show the type "bieżący" in the history.
-11. **Monitor cadence.** In the "Monitor zwolnionych miejsc" section: **Sprawdzaj co** (check every, 10 to 3600 s) and **Rozrzut** (jitter, ±0–50%; each check falls randomly within it). These apply all day as long as there is no window. **Okna czasowe** (time windows, up to 6): with at least one window the monitor checks only inside windows, each at its own rate (e.g. 07:00–09:30 every 20 s, 16:00–18:00 every 60 s), and sends no requests outside them. A window may cross midnight; the first matching one wins. A blank row is ignored. A preview of the next checks is shown below the fields. What the monitor does is listed in the **Logi monitora** tab of the "Ostatnie rezerwacje" card (checks, free-spot changes, booking attempts and results, errors, window open/close; last 200 entries, repeats merged).
+11. **Monitor cadence.** In the "Monitor zwolnionych miejsc" section: **Sprawdzaj co** (check every, 10 to 3600 s) and **Rozrzut** (jitter, ±0–50%; each check falls randomly within it). These apply all day as long as there is no window. **Okna czasowe** (time windows, up to 6): with at least one window the monitor checks only inside windows, each at its own rate (e.g. 07:00–09:30 every 20 s, 16:00–18:00 every 60 s), and sends no requests outside them. A window may cross midnight; the first matching one wins. A blank row is ignored. A preview of the next checks is shown below the fields. What the monitor does and how every booking went is listed in the **Logi** tab of the "Ostatnie rezerwacje" card: checks, window open/close and, for every attempt, the time to list the spots, the chosen spot, the Turnstile token time, the time and outcome of the booking request, the payment and a summary (last 300 entries, repeats merged).
 12. **Advanced.** The manual parking identifier (see above) and the payment **IP address**. Empty means automatic detection (the service from `PUBLIC_IP_URL`, api.ipify.org by default). Enter an IPv4 address only if you know it.
 
 Click **Zapisz** (Save). "Zapisano ustawienia." appears at the top. Changes apply immediately, no restart needed. On an error (e.g. a bad time format or GUID) you get a message and nothing is saved.
@@ -185,7 +185,7 @@ Click **Sprawdź konfigurację** (page `/check`), then **Sprawdź**. The check n
 | Logowanie do serwisu (Service login) | that `ACCOUNT_LOGIN` and `ACCOUNT_PASSWORD` work | fix the login, password or `API_DOMAIN` in `docker-compose.yml`, then `docker compose up -d` |
 | Pojazd i karta (Vehicle and card) | that the service has a car with this number and an active card | add the car or card in the service's app, or fix the number in Settings |
 | Parking | that the parking responds | check the parking and that the account has access to it |
-| Poziom (Level) | that the chosen level exists at the parking | pick another level or "dowolny" (when no spots are free, the step passes with a warning) |
+| Poziom (Level) | that the chosen level exists at the parking | pick another level or "losowe miejsce z serwisu" (when no spots are free, the step passes with a warning) |
 | Turnstile | that the `turnstile` service returns a token | check `docker compose ps` and `docker compose logs turnstile` (see [Troubleshooting](#troubleshooting)) |
 
 When all steps show ✓, "Konfiguracja poprawna" (configuration correct) appears. You are done: SpotKeeper will book on its own.
@@ -195,7 +195,7 @@ When all steps show ✓, "Konfiguracja poprawna" (configuration correct) appears
 1. Every day, about 10 minutes before the opening time (`PREPARE_LEAD`), SpotKeeper prepares the service session: like the mobile app it renews the stored session (`Sessions/prolongation`), and logs in with the password once that has expired.
 2. The target day is the day 28 days later. If it falls on a ticked weekday, is not a day off and (with "Skip holidays" on) not a holiday, the program books.
 3. Exactly at the opening time it asks the service for free spots, picks one (skipping handicapped, charger and mini-EV spots; matching the chosen level, or with "losowe miejsce z serwisu" the spot the service drew, as the mobile app does), solves the Turnstile check through the `turnstile` service and books. It makes up to 10 attempts, at most 7.5 minutes in total. If the service answers twice that you already have a booking for that time, the day gets the status "pominięto" (skipped).
-4. After a successful booking it does what the mobile app does: reads the reservation price (at most 5 s, 2 tries), then pays with the saved card (up to 5 tries) and checks the status every 2 seconds, up to 20 times.
+4. After a successful booking it does what the mobile app does: reads the reservation price (at most 5 s, 2 tries), then pays with the first saved card that is active and not expired (up to 5 tries; 30 days before the only card expires the panel shows a warning) and checks the status every 2 seconds, up to 20 times.
 
 In the calendar and in the history (the "Ostatnie rezerwacje" table with columns: day, type, status, attempts, spot, details) you will see a status:
 
@@ -204,12 +204,12 @@ In the calendar and in the history (the "Ostatnie rezerwacje" table with columns
 | oczekuje | scheduled, not started yet |
 | w toku | booking in progress |
 | opłacono | spot booked and paid |
-| niepotwierdzona (płatność) | spot booked, but the service did not confirm the payment, or it could not be started |
+| zarezerwowane (płatność niepotwierdzona) | spot booked, but the service did not confirm the payment, or it could not be started |
 | nieudana | booking failed; the reason is in the Details column |
 | anulowana | the task was interrupted (e.g. the app was stopped) |
 | pominięto | day off, holiday, or you already have a booking for that day |
 
-**Unconfirmed payment.** SpotKeeper checks it again after 5 and after 30 minutes (also after an app restart). If the payment went through, the status changes to "opłacono". If not, the details show "płatność nadal niepotwierdzona po 30 min — sprawdź w aplikacji serwisu" (payment still unconfirmed after 30 min, check in the service's app). Then open the service's app and check (pay) the booking manually.
+**Unconfirmed payment.** SpotKeeper waits for the confirmation only during the booking (about 40 s). Without it the status stays "zarezerwowane (płatność niepotwierdzona)" (booked, payment unconfirmed) and is not checked again. Open the service's app and see whether the reservation is paid.
 
 The calendar icons are explained under **Legenda** (Legend) below the calendar.
 
@@ -226,15 +226,15 @@ Logs: `docker compose logs -f spotkeeper` and `docker compose logs -f turnstile`
 | "Zaloguj się" rejects the password | that is the panel password (`APP_PASSWORD`), not the service one; after 5 failures a 15 min block | enter the value from the file; wait 15 minutes |
 | The panel logged you out after changing `APP_PASSWORD` | changing it invalidates all sessions | log in with the new password |
 | Parking list empty or "Nie udało się pobrać listy parkingów" | wrong login/password/domain or the service is not responding | run the configuration check; if needed enter the GUID manually (Advanced) |
-| Level list empty | no free spots on any day | normal; the saved level is kept, or choose "dowolny" |
+| Level list empty | no free spots on any day | normal; the saved level is kept, or choose "losowe miejsce z serwisu" |
 | Check: ✗ Logowanie | wrong login/password or domain | fix `ACCOUNT_LOGIN`, `ACCOUNT_PASSWORD`, `API_DOMAIN`; `docker compose up -d` |
 | Check: ✗ Pojazd i karta | no car with that number or no active card | add them in the service's app or fix the number in Settings |
 | Check: ✗ Parking | wrong parking or no access | pick the parking from the list; ask the administrator for access |
 | Check: ✗ Turnstile | `turnstile` is not running or `TURNSTILE_URL` is wrong | `docker compose ps`, `docker compose logs turnstile` |
 | Nothing is booked at the opening time | "Aktywne" is off, no days ticked, wrong time, day off/holiday, computer off | check the status card ("Następna rezerwacja automatyczna"), Settings and `docker compose ps` |
-| Status "nieudana", details "Reservation failed after 10 attempts" or "budget exhausted" | there were no free spots (matching the level) during the attempts | consider level "dowolny"; check the opening time |
+| Status "nieudana", details "Reservation failed after 10 attempts" or "budget exhausted" | there were no free spots (matching the level) during the attempts | consider level "losowe miejsce z serwisu"; check the opening time |
 | Status "nieudana", "Context verification failed: ..." | the `turnstile` service did not deliver a token | `docker compose logs turnstile` |
-| Status "niepotwierdzona" | the service did not confirm the payment | wait for the checks after 5 and 30 min; then check in the service's app; make sure the amount matches the spot price |
+| Status "zarezerwowane (płatność niepotwierdzona)" | the service did not confirm the payment during the booking | check in the service's app; make sure the amount matches the spot price |
 | Status "pominięto" | day off, holiday, or you already have a booking for that day | nothing, it is not an error |
 
 ## Update, backup, uninstall
@@ -321,7 +321,7 @@ You set them in the `environment:` section of the `spotkeeper` service in `docke
 | `POLL_INTERVAL` | no | `500ms` | how often to poll for free spots |
 | `PREPARE_LEAD` | no | `10m` | how long before the opening time to prepare the session |
 | `MAX_TOKEN_AGE` | no | `30s` | maximum age of a turnstile token |
-| `APP_VERSION` | no | `4.8.1` | app version sent to the service API (change only if the service requires a newer one) |
+| `APP_VERSION` | no | `4.8.3` | app version sent to the service API (change only if the service requires a newer one) |
 | `USER_AGENT` | no | the iOS app (`ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0`) | User-Agent header sent to the service API. The default is the iPhone app's most likely header, not a captured one (the app's logs do not show it). You can use the value seen in the mobile app's traffic (e.g. via HTTP Toolkit or mitmproxy) |
 
 The `turnstile` service has its own variables (among others `PORT`, `WORKERS`, `CONTEXT_REQUEST_TIMEOUT_S`); they are described in [turnstile/README.md](../turnstile/README.md). You usually do not need to change them.

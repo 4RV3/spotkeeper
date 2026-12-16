@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,8 @@ type Client struct {
 	warsaw     *time.Location
 	// UserAgent, if set, is sent as the User-Agent header of every call.
 	UserAgent string
+	// OnCards, if set, receives every card list the service returns.
+	OnCards func([]model.Card)
 }
 
 // params is an ordered query string: keys are sent in the order given, the
@@ -227,6 +230,11 @@ func (c *Client) CreditCards(ctx context.Context, jwt, parkingID string) ([]mode
 		ID         string `json:"id"`
 		Status     int    `json:"status"`
 		ClientHash string `json:"clientHash"`
+		LastFour   string `json:"lastFourDigits"`
+		// strings in the app 4.8.3 log ("12", "2026"); any JSON value is
+		// accepted, so an odd date never hides a card
+		Month any `json:"validityDateMonth"`
+		Year  any `json:"validityDateYear"`
 	}
 	path, q := "Payments/credit-cards", params(nil)
 	if parkingID != "" {
@@ -237,9 +245,25 @@ func (c *Client) CreditCards(ctx context.Context, jwt, parkingID string) ([]mode
 	}
 	out := make([]model.Card, len(r))
 	for i, v := range r {
-		out[i] = model.Card{ID: v.ID, Status: v.Status, ClientHash: v.ClientHash}
+		out[i] = model.Card{ID: v.ID, Status: v.Status, ClientHash: v.ClientHash, LastFour: v.LastFour,
+			ExpMonth: looseInt(v.Month), ExpYear: looseInt(v.Year)}
+		if y := out[i].ExpYear; y > 0 && y < 100 {
+			out[i].ExpYear = 2000 + y
+		}
+	}
+	if c.OnCards != nil {
+		c.OnCards(out)
 	}
 	return out, nil
+}
+
+// looseInt reads a JSON number or numeric string; 0 when it is neither.
+func looseInt(v any) int {
+	n, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(v)))
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // Offers lists spots offered within [start, end).
@@ -488,7 +512,10 @@ func (c *Client) CheckoutContext(ctx context.Context, jwt, parkingID, spotID str
 	pq := params{{"parkingId", parkingID}}
 	return parallel(
 		func() error { return c.get(ctx, jwt, "Vehicles/v2", pq) },
-		func() error { return c.get(ctx, jwt, "Payments/v2/credit-cards", pq) },
+		func() error {
+			_, err := c.CreditCards(ctx, jwt, parkingID) // reported to OnCards
+			return err
+		},
 		func() error { return c.get(ctx, jwt, "Payments/v2/configurations", pq) },
 	)
 }

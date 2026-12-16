@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -68,7 +67,9 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	// "any level" is no longer offered: the service's random spot takes its place
+	_, err := db.Exec(`UPDATE users SET level=? WHERE level=''`, model.LevelServiceRandom)
+	return err
 }
 
 // Close closes the database.
@@ -320,29 +321,4 @@ func (s *Store) GetTask(login, day, kind string) (model.Task, error) {
 		return model.Task{}, model.ErrNotFound
 	}
 	return t, err
-}
-
-// ListTasksByStatus returns tasks with the given status updated at or after
-// since, oldest first.
-func (s *Store) ListTasksByStatus(status string, since time.Time) ([]model.Task, error) {
-	rows, err := s.db.Query(`SELECT `+taskCols+` FROM tasks WHERE status=?`, status)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []model.Task
-	for rows.Next() {
-		t, err := scanTask(rows)
-		if err != nil {
-			return nil, err
-		}
-		if !t.UpdatedAt.Before(since) {
-			out = append(out, t)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.Before(out[j].UpdatedAt) })
-	return out, nil
 }

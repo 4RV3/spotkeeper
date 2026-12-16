@@ -158,17 +158,17 @@ Po zalogowaniu zobaczysz stan, kalendarz, historię rezerwacji i kartę **Ustawi
 
 W karcie **Ustawienia** uzupełnij po kolei:
 
-1. **Parking.** Wybierz parking z listy (lista jest pobierana z serwisu, widzisz tylko parkingi, do których masz dostęp). Jeśli lista się nie wczytuje, rozwiń **Zaawansowane** i wpisz identyfikator parkingu (GUID, 36 znaków) w polu „Identyfikator parkingu (ręcznie)". Wpisany ręcznie ma pierwszeństwo przed listą.
+1. **Parking.** Kliknij **Pobierz parkingi i poziomy z serwisu** i wybierz parking z listy (po zmianie parkingu kliknij ponownie, żeby pobrać jego poziomy; panel sam z siebie nie łączy się z serwisem, widzisz tylko parkingi, do których masz dostęp). Jeśli lista się nie wczytuje, rozwiń **Zaawansowane** i wpisz identyfikator parkingu (GUID, 36 znaków) w polu „Identyfikator parkingu (ręcznie)". Wpisany ręcznie ma pierwszeństwo przed listą.
 2. **Godzina otwarcia rezerwacji** (GG:MM, czas polski, domyślnie 11:00). To godzina, o której serwis otwiera rezerwację nowego dnia. Sprawdź ją w aplikacji serwisu: zobacz, o której pojawiają się miejsca na dzień odległy o 28 dni. Wpisz tę godzinę dokładnie, bo SpotKeeper nie pobiera jej z serwisu. Pod nią ustawiasz **Zasięg rezerwacji** (1–90 dni, domyślnie 28): ile dni po dniu uruchomienia przypada rezerwowany dzień. Pod polem od razu widać podgląd: kiedy będzie najbliższe uruchomienie i na jaki dzień.
-3. **Kwota płatności** (zł, domyślnie 15). To kwota zapasowa: po rezerwacji SpotKeeper pobiera cenę z serwisu (jak aplikacja mobilna) i płaci nią, a wpisaną kwotę używa tylko wtedy, gdy serwis jej nie poda. Dozwolone: od 0,01 do 1000 zł (separator może być kropką albo przecinkiem).
+3. **Kwota płatności** (zł, domyślnie 15). To kwota zapasowa: po rezerwacji SpotKeeper pobiera cenę z serwisu (jak aplikacja mobilna) i płaci nią, a wpisaną kwotę używa tylko wtedy, gdy serwis jej nie poda. Dozwolone: od 0,01 do 1000 zł (separator może być kropką albo przecinkiem). Pod nią jest **Limit czasu żądania rezerwacji** (5–60 s, domyślnie 20): tyle SpotKeeper czeka na odpowiedź serwisu na jedno żądanie, zanim zacznie kolejną próbę.
 4. **Numer rejestracyjny.** Taki sam jak przy samochodzie w aplikacji serwisu (spacje i wielkość liter nie mają znaczenia).
-5. **Poziom.** „dowolny" albo konkretny poziom parkingu. Lista poziomów jest pobierana z dnia, w którym jest najwięcej wolnych miejsc. Jeśli akurat nic nie jest wolne, lista bywa pusta. Zapisany wcześniej poziom zostaje wtedy zachowany. Poziom działa jak filtr tekstowy (wielkość liter nie ma znaczenia). Miejsca dla niepełnosprawnych, z ładowarką i mini-EV są zawsze pomijane. Spośród pasujących wolnych miejsc SpotKeeper losuje jedno.
+5. **Poziom.** „losowe miejsce z serwisu (jak w aplikacji)" albo konkretny poziom wybranego parkingu (np. nadziemny lub podziemny). Lista poziomów jest pobierana z dnia, w którym jest najwięcej wolnych miejsc. Jeśli akurat nic nie jest wolne, lista bywa pusta. Zapisany wcześniej poziom zostaje wtedy zachowany. Poziom działa jak filtr tekstowy (wielkość liter nie ma znaczenia). Miejsca dla niepełnosprawnych, z ładowarką i mini-EV są zawsze pomijane. Spośród pasujących wolnych miejsc SpotKeeper losuje jedno.
 6. **Dni rezerwacji.** Zaznacz dni tygodnia, **na które** chcesz mieć miejsce. Dzień, na który rezerwujesz, przypada tyle dni po dniu uruchomienia, ile wynosi zasięg rezerwacji (przy domyślnych 28 dniach w poniedziałek rezerwacja otwiera dzień za 28 dni, czyli też poniedziałek). Gdy nic nie zaznaczysz, nic nie będzie rezerwowane.
 7. **Aktywne.** Włącznik automatu. Po pierwszym uruchomieniu jest włączony.
 8. **Pomijaj święta.** Gdy włączone, w polskie dni ustawowo wolne automat nie rezerwuje.
 9. **Urlopy.** W kalendarzu kliknij „+ urlop" na dniu, który ma zostać pominięty (usuwasz kliknięciem „× urlop"). Przycisk jest tylko na dniach, które automat by zarezerwował i których rezerwacja jeszcze się nie otworzyła (do roku naprzód).
 10. **Monitor zwolnionych miejsc.** Na dniach już otwartych do rezerwacji (od dziś do najdalszego otwartego dnia) w kalendarzu jest przycisk „+ monitor". SpotKeeper sprawdza wolne miejsca na monitorowane dni (domyślnie co 60 s ±20%) i gdy któreś się zwolni, od razu je rezerwuje (na dowolnym poziomie) i płaci; potem monitor się wyłącza. Nieudana próba wydłuża odstęp (od 1 do 30 minut), a po 10 nieudanych z rzędu monitor się wyłącza. Najdalszy dzień otwiera się o godzinie otwarcia rezerwacji (etykieta „od GG:MM"). „× monitor" przestaje obserwować dzień. W historii takie rezerwacje mają typ „bieżący".
-11. **Częstotliwość monitora.** W sekcji „Monitor zwolnionych miejsc": **Sprawdzaj co** (od 10 do 3600 s) i **Rozrzut** (±0–50%, każde sprawdzenie wypada losowo w tych granicach). Te wartości działają przez całą dobę, dopóki nie ma żadnego okna. **Okna czasowe** (najwyżej 6): gdy jest choć jedno, monitor sprawdza wyłącznie w oknach, każde z własnym odstępem (np. 07:00–09:30 co 20 s, 16:00–18:00 co 60 s), a poza nimi nie wysyła żadnych zapytań. Okno może przechodzić przez północ; liczy się pierwsze pasujące. Pusty wiersz jest pomijany. Pod polami widać podgląd najbliższych sprawdzeń. Co robi monitor, zobaczysz w zakładce **Logi monitora** w karcie „Ostatnie rezerwacje" (sprawdzenia, zmiany liczby wolnych miejsc, próby i wyniki rezerwacji, błędy, otwarcie i zamknięcie okna; ostatnie 200 wpisów, powtórzenia łączone).
+11. **Częstotliwość monitora.** W sekcji „Monitor zwolnionych miejsc": **Sprawdzaj co** (od 10 do 3600 s) i **Rozrzut** (±0–50%, każde sprawdzenie wypada losowo w tych granicach). Te wartości działają przez całą dobę, dopóki nie ma żadnego okna. **Okna czasowe** (najwyżej 6): gdy jest choć jedno, monitor sprawdza wyłącznie w oknach, każde z własnym odstępem (np. 07:00–09:30 co 20 s, 16:00–18:00 co 60 s), a poza nimi nie wysyła żadnych zapytań. Okno może przechodzić przez północ; liczy się pierwsze pasujące. Pusty wiersz jest pomijany. Pod polami widać podgląd najbliższych sprawdzeń. Co robi monitor i jak przebiegła każda rezerwacja, zobaczysz w zakładce **Logi** w karcie „Ostatnie rezerwacje": sprawdzenia, otwarcie i zamknięcie okna, a dla każdej próby czas pobrania listy miejsc, wybrane miejsce, czas tokenu Turnstile, czas i wynik żądania rezerwacji, płatność i podsumowanie (ostatnie 300 wpisów, powtórzenia łączone).
 12. **Zaawansowane.** Ręczny identyfikator parkingu (patrz wyżej) i **Adres IP** płatności. Puste pole oznacza wykrycie automatyczne (usługa z `PUBLIC_IP_URL`, domyślnie api.ipify.org). Wpisuj tylko adres IPv4, jeśli go znasz.
 
 Kliknij **Zapisz**. Na górze pojawi się „Zapisano ustawienia." Zmiany działają od razu, bez restartu. Przy błędzie (np. zły format godziny albo GUID) zobaczysz komunikat i nic się nie zapisze.
@@ -183,7 +183,7 @@ Kliknij **Sprawdź konfigurację** (strona `/check`), potem **Sprawdź**. Kontro
 | Logowanie do serwisu | czy `ACCOUNT_LOGIN` i `ACCOUNT_PASSWORD` działają | popraw login, hasło lub `API_DOMAIN` w `docker-compose.yml`, potem `docker compose up -d` |
 | Pojazd i karta | czy w serwisie jest samochód z tym numerem i aktywna karta | dodaj samochód lub kartę w aplikacji serwisu albo popraw numer w Ustawieniach |
 | Parking | czy parking odpowiada | sprawdź parking i to, czy konto ma do niego dostęp |
-| Poziom | czy wybrany poziom istnieje na parkingu | wybierz inny poziom albo „dowolny" (gdy nie ma wolnych miejsc, krok przechodzi z ostrzeżeniem) |
+| Poziom | czy wybrany poziom istnieje na parkingu | wybierz inny poziom albo „losowe miejsce z serwisu" (gdy nie ma wolnych miejsc, krok przechodzi z ostrzeżeniem) |
 | Turnstile | czy usługa `turnstile` zwraca token | sprawdź `docker compose ps` i `docker compose logs turnstile` (patrz [Rozwiązywanie problemów](#rozwiązywanie-problemów)) |
 
 Gdy wszystkie kroki mają ✓, pojawia się „Konfiguracja poprawna". Gotowe: SpotKeeper będzie rezerwował sam.
@@ -193,7 +193,7 @@ Gdy wszystkie kroki mają ✓, pojawia się „Konfiguracja poprawna". Gotowe: S
 1. Co dzień, ok. 10 minut przed godziną otwarcia (`PREPARE_LEAD`), SpotKeeper przygotowuje sesję w serwisie: jak aplikacja mobilna odświeża zapisaną sesję (`Sessions/prolongation`), a gdy ta wygasła, loguje się hasłem.
 2. Dniem docelowym jest dzień oddalony o zasięg rezerwacji (domyślnie 28 dni). Jeśli wypada w zaznaczonym dniu tygodnia, nie jest urlopem ani (przy włączonym „Pomijaj święta") świętem, program rezerwuje.
 3. Dokładnie o godzinie otwarcia odpytuje serwis o wolne miejsca, wybiera jedno (z pominięciem miejsc dla niepełnosprawnych, z ładowarką i mini-EV; zgodne z wybranym poziomem, a przy opcji „losowe miejsce z serwisu” to, które wylosował serwis, tak jak w aplikacji mobilnej), rozwiązuje zabezpieczenie Turnstile przez usługę `turnstile` i rezerwuje. Robi do 10 prób, w sumie do 7,5 minuty. Jeśli serwis dwa razy odpowie, że masz już rezerwację na ten czas, dzień dostaje status „pominięto".
-4. Po udanej rezerwacji robi to samo co aplikacja mobilna: pobiera cenę rezerwacji (najwyżej 5 s, 2 próby), potem płaci zapisaną kartą (do 5 prób) i sprawdza status co 2 sekundy, do 20 razy.
+4. Po udanej rezerwacji robi to samo co aplikacja mobilna: pobiera cenę rezerwacji (najwyżej 5 s, 2 próby), potem płaci pierwszą zapisaną kartą, która jest aktywna i ważna (do 5 prób; 30 dni przed końcem ważności jedynej karty panel pokazuje ostrzeżenie) i sprawdza status co 2 sekundy, do 20 razy.
 
 W kalendarzu i w historii (tabela „Ostatnie rezerwacje", kolumny: dzień, typ, status, próby, miejsce, szczegóły) zobaczysz status:
 
@@ -202,12 +202,12 @@ W kalendarzu i w historii (tabela „Ostatnie rezerwacje", kolumny: dzień, typ,
 | oczekuje | zaplanowane, jeszcze nie ruszyło |
 | w toku | rezerwacja trwa |
 | opłacono | miejsce zarezerwowane i opłacone |
-| niepotwierdzona (płatność) | miejsce zarezerwowane, ale serwis nie potwierdził płatności albo nie udało się jej rozpocząć |
+| zarezerwowane (płatność niepotwierdzona) | miejsce zarezerwowane, ale serwis nie potwierdził płatności albo nie udało się jej rozpocząć |
 | nieudana | nie udało się zarezerwować; powód w kolumnie Szczegóły |
 | anulowana | zadanie przerwano (np. zatrzymanie aplikacji) |
 | pominięto | urlop, święto albo masz już rezerwację na ten dzień |
 
-**Niepotwierdzona płatność.** SpotKeeper sprawdza ją jeszcze raz po 5 i po 30 minutach (także po restarcie aplikacji). Jeśli płatność przeszła, status zmienia się na „opłacono". Jeśli nie, w szczegółach pojawia się „płatność nadal niepotwierdzona po 30 min — sprawdź w aplikacji serwisu". Wtedy otwórz aplikację serwisu i sprawdź (opłać) rezerwację ręcznie.
+**Niepotwierdzona płatność.** SpotKeeper czeka na potwierdzenie tylko w trakcie rezerwacji (ok. 40 s). Jeśli go nie dostanie, zostawia status „zarezerwowane (płatność niepotwierdzona)" i później już nie sprawdza. Otwórz wtedy aplikację serwisu i zobacz, czy rezerwacja jest opłacona.
 
 Legendę znaczków w kalendarzu otworzysz przyciskiem **Legenda** pod kalendarzem.
 
@@ -223,16 +223,16 @@ Logi: `docker compose logs -f spotkeeper` oraz `docker compose logs -f turnstile
 | `turnstile` zostaje `unhealthy` lub `starting` | za mało pamięci, pierwszy rozruch, błąd przeglądarki | poczekaj 1-2 minuty; `docker compose logs turnstile`; zapewnij ok. 2 GB RAM; na arm64 patrz [turnstile/README.md](../turnstile/README.md) |
 | „Zaloguj się" odrzuca hasło | to hasło do panelu (`APP_PASSWORD`), nie do serwisu; po 5 błędach blokada na 15 min | wpisz wartość z pliku; poczekaj 15 minut |
 | Po zmianie `APP_PASSWORD` panel wylogował | zmiana hasła unieważnia wszystkie sesje | zaloguj się nowym hasłem |
-| Lista parkingów pusta lub „Nie udało się pobrać listy parkingów" | błędny login/hasło/domena albo serwis nie odpowiada | uruchom Sprawdź konfigurację; w razie potrzeby wpisz GUID ręcznie (Zaawansowane) |
-| Lista poziomów pusta | brak wolnych miejsc w żadnym dniu | to normalne; zapisany poziom jest zachowany, lub wybierz „dowolny" |
+| Lista parkingów pusta lub „Nie udało się pobrać z serwisu" | błędny login/hasło/domena albo serwis nie odpowiada | uruchom Sprawdź konfigurację; w razie potrzeby wpisz GUID ręcznie (Zaawansowane) |
+| Lista poziomów pusta | brak wolnych miejsc w żadnym dniu | to normalne; zapisany poziom jest zachowany, lub wybierz „losowe miejsce z serwisu" |
 | Kontrola: ✗ Logowanie | zły login/hasło lub domena | popraw `ACCOUNT_LOGIN`, `ACCOUNT_PASSWORD`, `API_DOMAIN`; `docker compose up -d` |
 | Kontrola: ✗ Pojazd i karta | brak samochodu o tym numerze lub aktywnej karty | dodaj w aplikacji serwisu albo popraw numer w Ustawieniach |
 | Kontrola: ✗ Parking | zły parking lub brak dostępu | wybierz parking z listy; poproś administratora o dostęp |
 | Kontrola: ✗ Turnstile | `turnstile` nie działa lub zły `TURNSTILE_URL` | `docker compose ps`, `docker compose logs turnstile` |
 | Nic się nie rezerwuje o godzinie otwarcia | „Aktywne" wyłączone, brak zaznaczonych dni, zła godzina, urlop/święto, komputer wyłączony | sprawdź kartę Stan („Następna rezerwacja automatyczna"), Ustawienia i `docker compose ps` |
-| Status „nieudana", szczegóły „Reservation failed after 10 attempts" lub „budget exhausted" | nie było wolnych miejsc (pasujących do poziomu) w czasie prób | rozważ poziom „dowolny"; sprawdź godzinę otwarcia |
+| Status „nieudana", szczegóły „Reservation failed after 10 attempts" lub „budget exhausted" | nie było wolnych miejsc (pasujących do poziomu) w czasie prób | rozważ poziom „losowe miejsce z serwisu"; sprawdź godzinę otwarcia |
 | Status „nieudana", „Context verification failed: ..." | usługa `turnstile` nie dostarczyła tokenu | `docker compose logs turnstile` |
-| Status „niepotwierdzona" | serwis nie potwierdził płatności | poczekaj na kontrole po 5 i 30 min; potem sprawdź w aplikacji serwisu; upewnij się, że kwota zgadza się z ceną miejsca |
+| Status „zarezerwowane (płatność niepotwierdzona)" | serwis nie potwierdził płatności w trakcie rezerwacji | sprawdź w aplikacji serwisu; upewnij się, że kwota zgadza się z ceną miejsca |
 | Status „pominięto" | urlop, święto lub masz już rezerwację na ten dzień | nic, to nie błąd |
 
 ## Aktualizacja, kopia zapasowa, odinstalowanie
@@ -319,7 +319,7 @@ Ustawiasz je w sekcji `environment:` usługi `spotkeeper` w `docker-compose.yml`
 | `POLL_INTERVAL` | nie | `500ms` | jak często odpytywać o wolne miejsca |
 | `PREPARE_LEAD` | nie | `10m` | ile przed godziną otwarcia przygotować sesję |
 | `MAX_TOKEN_AGE` | nie | `30s` | maksymalny wiek tokenu turnstile |
-| `APP_VERSION` | nie | `4.8.1` | wersja aplikacji wysyłana do API serwisu (zmieniaj tylko, gdy serwis wymaga nowszej) |
+| `APP_VERSION` | nie | `4.8.3` | wersja aplikacji wysyłana do API serwisu (zmieniaj tylko, gdy serwis wymaga nowszej) |
 | `USER_AGENT` | nie | aplikacja na iOS (`ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0`) | nagłówek User-Agent wysyłany do API serwisu. Domyślna wartość to najbardziej prawdopodobny nagłówek aplikacji na iPhonie, a nie podejrzany w ruchu (logi aplikacji go nie pokazują). Możesz wpisać wartość podejrzaną w ruchu aplikacji mobilnej (np. przez HTTP Toolkit lub mitmproxy) |
 
 Usługa `turnstile` ma własne zmienne (m.in. `PORT`, `WORKERS`, `CONTEXT_REQUEST_TIMEOUT_S`); opisuje je [turnstile/README.md](../turnstile/README.md). Zwykle nie musisz ich zmieniać.

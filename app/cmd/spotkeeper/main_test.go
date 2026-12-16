@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,22 +157,47 @@ func TestCheckWiredEndToEnd(t *testing.T) {
 	}
 }
 
-func TestPickerAndLevelsWired(t *testing.T) {
-	a := buildApp(t, minimalEnv(t))
+// The whole panel can be opened without a single call to the service; the
+// refresh button fetches the lists.
+func TestPanelDoesNotCallTheService(t *testing.T) {
+	var calls atomic.Int32
+	svc := fakeService(t)
+	inner := svc.Config.Handler
+	svc.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		inner.ServeHTTP(w, r)
+	})
+	a := buildApp(t, testEnv(t, svc.URL, fakeTurnstile(t).URL))
+	set, _ := a.store.AppSettings()
+	set.ParkingID = testParking
+	if err := a.store.SaveAppSettings(set); err != nil {
+		t.Fatal(err)
+	}
 	c := login(t, a.handler, "secret123")
-	get := func(path string) (int, string) {
-		r := httptest.NewRequest("GET", path, nil)
+	do := func(method, path, body string) (int, string) {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Accept", "application/json")
 		r.AddCookie(c)
 		w := httptest.NewRecorder()
 		a.handler.ServeHTTP(w, r)
 		return w.Code, w.Body.String()
 	}
-	code, body := get("/")
-	if code != 200 || !strings.Contains(body, "Parking Testowy — Testowo, Probna 3") {
-		t.Fatalf("picker: %d", code)
+	for _, p := range []string{"/", "/", "/settings/levels?parking=" + testParking, "/check", "/pomoc"} {
+		if code, _ := do("GET", p, ""); code != 200 {
+			t.Fatalf("%s: %d", p, code)
+		}
 	}
-	code, body = get("/settings/levels?parking=" + testParking)
-	if code != 200 || strings.TrimSpace(body) != `{"levels":["podziemny"]}` {
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("opening the panel made %d calls to the service", n)
+	}
+	if code, body := do("POST", "/settings/refresh", "parking_id="+testParking); code != 200 || calls.Load() == 0 {
+		t.Fatal(code, body)
+	}
+	if _, body := do("GET", "/", ""); !strings.Contains(body, "Parking Testowy — Testowo, Probna 3") {
+		t.Fatal("picker does not show the fetched list")
+	}
+	if code, body := do("GET", "/settings/levels?parking="+testParking, ""); code != 200 || strings.TrimSpace(body) != `{"levels":["podziemny"]}` {
 		t.Fatalf("levels: %d %s", code, body)
 	}
 }

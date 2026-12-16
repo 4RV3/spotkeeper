@@ -186,17 +186,14 @@ func Run(ctx context.Context, d Deps) []Step {
 }
 
 // checkLevel reports the "Poziom" step; false means a failure that stops the check.
-// An empty level (any) is always fine. A level the parking's current spots do not
+// The service's random spot (also for an empty level) is always fine. A level the parking's current spots do not
 // have is a failure; when no levels can be listed (no free spots, or the lookup
 // failed) the step passes with a warning. Matching follows the engine: the stored
 // level is a case-insensitive substring of a spot level.
 func checkLevel(ctx context.Context, d Deps, call func() (context.Context, context.CancelFunc),
 	add func(string, bool, string) bool, name, jwt, parkingID, level string) bool {
 	level = strings.TrimSpace(level)
-	if level == "" {
-		return add(name, true, "OK (dowolny poziom)")
-	}
-	if level == model.LevelServiceRandom {
+	if level == "" || level == model.LevelServiceRandom {
 		return add(name, true, "OK (losowe miejsce z serwisu)")
 	}
 	if d.Levels == nil {

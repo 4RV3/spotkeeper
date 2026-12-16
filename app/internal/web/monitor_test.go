@@ -132,3 +132,21 @@ func TestMonitorLogTab(t *testing.T) {
 		t.Error("removal not logged")
 	}
 }
+
+// A reservation whose payment was not confirmed is still a reservation: it
+// counts as booked and cannot be monitored.
+func TestUnconfirmedIsBooked(t *testing.T) {
+	e := monEnv(t)
+	e.st.tasks = []model.Task{{Day: "2026-10-28", Kind: model.KindFuture, Status: model.StatusUnconfirmed}}
+	b := get(e, "/?m=2026-10")
+	if c := cellOf(t, b, "2026-10-28"); strings.Contains(c, `action="/monitors"`) || !strings.Contains(c, "zarezerwowane (płatność niepotwierdzona)") {
+		t.Fatal(c)
+	}
+	if !strings.Contains(b, "najbliższy: <strong>2026-10-28</strong>") {
+		t.Fatal("not counted as booked")
+	}
+	w := e.do("POST", "/monitors", url.Values{"day": {"2026-10-28"}})
+	if !strings.Contains(w.Header().Get("Location"), "mon_booked") || len(e.st.mons) != 0 {
+		t.Fatal(w.Header().Get("Location"))
+	}
+}

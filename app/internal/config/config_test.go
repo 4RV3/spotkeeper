@@ -30,7 +30,7 @@ func TestDefaults(t *testing.T) {
 		APIDomain:       "app.example.com",
 		APIBase:         "https://app.example.com/api",
 		TurnstilePrefix: "https://app.example.com/turnstile?",
-		AppVersion:      "4.8.1",
+		AppVersion:      "4.8.3",
 		UserAgent:       DefaultUserAgent,
 		TurnstileURL:    "http://turnstile:3099",
 		PrepareLead:     10 * time.Minute,

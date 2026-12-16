@@ -71,6 +71,9 @@ type Future struct {
 	Health func(err error, detail string)
 	// Summary, if set, receives every run that had scheduled users (admin report).
 	Summary func(ctx context.Context, s RunSummary)
+	// Events, if set, receives skipped days and preparation errors for the
+	// panel's log.
+	Events func(at time.Time, level, text string)
 }
 
 // RunSummary is the outcome of one 11:00 run.
@@ -166,6 +169,7 @@ func (f *Future) RunDay(ctx context.Context, release time.Time) error {
 	if late := began.Round(0).Sub(release.Round(0)); late > 0 {
 		// e.g. the host was suspended over the release: still try, late
 		f.logger().Warn("future_run_late", "day", day, "late_ms", late.Milliseconds())
+		f.event("warn", day, fmt.Sprintf("rezerwacja automatyczna spóźniona o %d s", int(late.Seconds())))
 	}
 	var paid, unconfirmed, failed, already atomic.Int64
 
@@ -184,6 +188,7 @@ func (f *Future) RunDay(ctx context.Context, release time.Time) error {
 				failed.Add(1)
 				problem(u.Login, "nieudana", err.Error())
 				f.logger().Warn("prepare_failed", "kind", model.KindFuture, "login", u.Login, "day", day, "err", err.Error())
+				f.event("error", day, "przygotowanie rezerwacji nieudane: "+err.Error())
 				_ = f.st.UpsertTask(model.Task{Login: u.Login, Day: day, Kind: model.KindFuture,
 					Status: model.StatusFailed, Detail: err.Error()})
 				f.n.Result(ctx, u.Login, day, model.Result{Status: model.StatusFailed, Err: err.Error()})
@@ -253,6 +258,13 @@ func (f *Future) RunDay(ctx context.Context, release time.Time) error {
 	return nil
 }
 
+// event writes one line about day to the log shown in the panel.
+func (f *Future) event(level, day, text string) {
+	if f.Events != nil {
+		f.Events(f.Now(), level, day[8:]+"."+day[5:7]+": "+text)
+	}
+}
+
 // skipDaysOff drops users who marked day as a day off, or who skip public holidays when
 // day is one, and records the day as skipped (no notification). It also returns one
 // "login — pominięto: reason" line per skipped user.
@@ -277,6 +289,7 @@ func (f *Future) skipDaysOff(users []model.User, day string) ([]model.User, []st
 			continue
 		}
 		f.logger().Info("future_skipped", "login", u.Login, "day", day, "reason", reason)
+		f.event("info", day, "rezerwacja automatyczna pominięta: "+reason)
 		_ = f.st.UpsertTask(model.Task{Login: u.Login, Day: day, Kind: model.KindFuture,
 			Status: model.StatusSkipped, Detail: reason})
 		skipped = append(skipped, u.Login+" — pominięto: "+reason)

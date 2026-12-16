@@ -178,7 +178,6 @@
         o.value = value; o.textContent = label;
         level.appendChild(o);
       }
-      add('', 'dowolny');
       add(RANDOM, RANDOM_LABEL);
       keep = (keep || '').trim();
       var sel = '', extra = '';
@@ -193,8 +192,9 @@
       }
       levels.forEach(function (l) { add(l, l); });
       if (extra) add(extra, levels.length ? extra + ' (zapisany, nie występuje na parkingu)' : extra);
-      level.value = sel || extra || '';
+      level.value = sel || extra || RANDOM;
     }
+    // saved lists only: our own server answers, the service is not asked
     function load(keep) {
       var id = ++seq;
       if (!/^[0-9a-fA-F-]{36}$/.test(parking.value)) { fill([], keep); say(''); return; }
@@ -207,14 +207,47 @@
           if (id !== seq) return;
           var levels = (data && data.levels) || [];
           fill(levels, keep);
-          say(levels.length ? '' : 'Poziomy niedostępne — brak wolnych miejsc do sprawdzenia; ' + (keep ? 'zachowano zapisany poziom.' : 'zostanie użyty dowolny poziom.'));
+          say(levels.length ? '' : 'Poziomy tego parkingu nie są jeszcze znane. Kliknij „Pobierz parkingi i poziomy z serwisu”.');
         })
         .catch(function () {
           if (id !== seq) return;
           fill([], keep);
-          say('Nie udało się pobrać poziomów parkingu.');
+          say('Nie udało się wczytać poziomów.');
         });
     }
+    // The only place that makes the server ask the service for these lists.
+    var btn = document.getElementById('refresh-service');
+    var rnote = document.getElementById('refresh-note');
+    if (btn) btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      var keep = level.value, id = ++seq;
+      btn.disabled = true;
+      rnote.textContent = 'Pobieram z serwisu…';
+      fetch('/settings/refresh', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'parking_id=' + encodeURIComponent(parking.value)
+      })
+        .then(function (r) {
+          if (r.redirected || !r.ok) throw new Error('refresh');
+          return r.json();
+        })
+        .then(function (data) {
+          if (id !== seq) return;
+          while (parking.firstChild) parking.removeChild(parking.firstChild);
+          (data.parkings || []).forEach(function (p) {
+            var o = document.createElement('option');
+            o.value = p.id; o.textContent = p.label; o.selected = p.selected;
+            parking.appendChild(o);
+          });
+          var levels = data.levels || [];
+          fill(levels, keep);
+          rnote.textContent = 'Pobrano parkingi (' + (data.parkings || []).filter(function (p) { return p.id; }).length + ') i poziomy (' + levels.length + ').';
+          say(levels.length || !parking.value ? '' : 'Brak wolnych miejsc, więc serwis nie podał poziomów.');
+        })
+        .catch(function () { rnote.textContent = 'Nie udało się pobrać z serwisu. Spróbuj ponownie albo uruchom „Sprawdź konfigurację”.'; })
+        .then(function () { btn.disabled = false; });
+    });
     parking.addEventListener('change', function () { load(''); });
     load(level.getAttribute('data-current') || '');
   })();
@@ -478,7 +511,7 @@
   tick();
   setInterval(tick, 30000);
 
-  // Activity tabs: "Ostatnie rezerwacje" / "Logi monitora". Without JS both lists
+  // Activity tabs: "Ostatnie rezerwacje" / "Logi". Without JS both lists
   // show one under the other. The choice survives the auto-refresh and reloads.
   function applyTabs() {
     var sec = document.getElementById('activity');

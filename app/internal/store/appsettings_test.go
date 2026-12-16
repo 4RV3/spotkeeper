@@ -13,7 +13,7 @@ func TestAppSettingsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := AppSettings{ParkingID: "", ReleaseTime: "11:00", PaymentAmount: 15, AheadDays: 28, MonitorPlan: cadence.Default()}
+	want := AppSettings{ParkingID: "", ReleaseTime: "11:00", PaymentAmount: 15, AheadDays: 28, ReserveTimeoutSec: 20, MonitorPlan: cadence.Default()}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -21,7 +21,7 @@ func TestAppSettingsDefaults(t *testing.T) {
 
 func TestAppSettingsRoundTrip(t *testing.T) {
 	s := open(t)
-	want := AppSettings{ParkingID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", ReleaseTime: "10:30", PaymentAmount: 12.5, AheadDays: 14,
+	want := AppSettings{ParkingID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", ReleaseTime: "10:30", PaymentAmount: 12.5, AheadDays: 14, ReserveTimeoutSec: 35,
 		MonitorPlan: cadence.Plan{EverySec: 45, JitterPct: 5}}
 	if err := s.SaveAppSettings(want); err != nil {
 		t.Fatal(err)

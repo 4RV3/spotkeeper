@@ -24,7 +24,6 @@ import (
 	"spotkeeper/internal/check"
 	"spotkeeper/internal/config"
 	"spotkeeper/internal/engine"
-	"spotkeeper/internal/followup"
 	"spotkeeper/internal/future"
 	"spotkeeper/internal/logging"
 	"spotkeeper/internal/model"
@@ -49,12 +48,12 @@ func sessionSecret(key []byte, appPassword string) []byte {
 
 // app holds the wired components.
 type app struct {
-	cfg      config.Config
-	store    *store.Store
-	future   *future.Future
-	monitor  *monitor.Monitor
-	followup *followup.Followup
-	handler  http.Handler
+	cfg     config.Config
+	store   *store.Store
+	future  *future.Future
+	monitor *monitor.Monitor
+	events  *eventSink
+	handler http.Handler
 	// settings-backed values the loops read (exposed for tests)
 	releaseTime func() string
 	amount      func() float64
@@ -82,7 +81,7 @@ func build(cfg config.Config) (*app, error) {
 	}
 	// The single account's row must exist: tasks and days off hang on it.
 	if _, err := st.GetUser(cfg.Login); errors.Is(err, model.ErrNotFound) {
-		err = st.UpsertUser(model.User{Login: cfg.Login, Active: true})
+		err = st.UpsertUser(model.User{Login: cfg.Login, Level: model.LevelServiceRandom, Active: true})
 		if err != nil {
 			st.Close()
 			return nil, fmt.Errorf("create user: %w", err)
@@ -128,16 +127,20 @@ func build(cfg config.Config) (*app, error) {
 	}, engine.NewClaims())
 	amount := func() float64 { return settings().PaymentAmount }
 	eng.Amount = amount
+	// the card list read during a reservation decides which card pays
+	cards := &cardBook{save: func(l []model.Card) error { return st.SaveSeen(store.SeenCards, l) }}
+	pc.OnCards = cards.Seen
+	eng.CardID = cards.Pick
+	eng.ReserveTimeout = func() time.Duration { return time.Duration(settings().ReserveTimeoutSec) * time.Second }
 	// A session that expires mid-run (HTTP 401) gets one fresh login.
 	eng.Relogin = func(ctx context.Context, login string) (string, error) {
 		prep.Invalidate(login)
 		return prep.Session(ctx, login)
 	}
-	// Unconfirmed payments are re-checked after 5 and 30 min; every result
-	// (paid, unconfirmed, failed) is logged.
-	var results followup.Notifier = logNotifier{}
-	fu := followup.New(pc, prep, st, results, slog.Default())
-	results = fu.Wrap(results)
+	// every step of a reservation and of the monitor goes to the log in the panel
+	events := newEventSink(st.AddMonitorEvent)
+	eng.Events = events.Add
+	results := logNotifier{}
 
 	releaseTime := func() string { return settings().ReleaseTime }
 	fut := future.NewFuture(st, prep, eng, results, future.FutureConfig{
@@ -146,9 +149,10 @@ func build(cfg config.Config) (*app, error) {
 		AheadDays:   store.DefaultAheadDays,
 		AheadFunc:   func() int { return settings().AheadDays },
 	})
+	fut.Events = events.Add
 	// Days already open for booking that the user watches: availability is polled
 	// on the user's cadence and a freed spot is reserved at once, on any level.
-	mon := monitor.NewMonitor(st, prep, pc, eng, results, monitor.MonitorConfig{
+	mon := monitor.NewMonitor(st, account.Quick{Preparer: prep}, pc, eng, results, monitor.MonitorConfig{
 		Interval:    monitorInterval,
 		ParkingFunc: parkingID,
 		AheadDays:   store.DefaultAheadDays,
@@ -161,13 +165,10 @@ func build(cfg config.Config) (*app, error) {
 			p := settings().MonitorPlan
 			return p.Open(now), p.Describe(now)
 		},
-		Events: func(at time.Time, level, text string) {
-			if err := st.AddMonitorEvent(at, level, text); err != nil {
-				slog.Warn("monitor_event_save", "err", err.Error())
-			}
-		},
+		Events: events.Add,
 	})
 	runCheck := func(ctx context.Context, progress func(int, string, bool, check.Step)) []check.Step {
+		prep.Stale(cfg.Login) // a card or car added a moment ago must be seen
 		return check.Run(ctx, check.Deps{
 			User:     func() (model.User, error) { return st.GetUser(cfg.Login) },
 			Settings: st.AppSettings,
@@ -208,7 +209,7 @@ func build(cfg config.Config) (*app, error) {
 			return runCheck(ctx, p)
 		},
 	})
-	return &app{cfg: cfg, store: st, future: fut, monitor: mon, followup: fu, handler: h,
+	return &app{cfg: cfg, store: st, future: fut, monitor: mon, events: events, handler: h,
 		releaseTime: releaseTime, amount: amount, parkingID: parkingID}, nil
 }
 
@@ -238,6 +239,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		return err
 	}
 	defer a.store.Close()
+	defer a.events.Close() // before the store closes
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
@@ -257,7 +259,6 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 			}
 		}()
 	}
-	a.followup.Run(loopCtx) // before the loops: results must see the bound ctx
 	loop("future", a.future.Loop)
 	loop("monitor", a.monitor.Loop)
 
@@ -284,7 +285,6 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	}
 	wg.Wait()
 	a.monitor.Wait()
-	a.followup.Wait()
 	return result
 }
 

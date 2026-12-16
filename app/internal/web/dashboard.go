@@ -28,7 +28,9 @@ var flashTexts = map[string]string{
 	"mon_bad":         "Nieprawidłowa data. Wybierz dzień z kalendarza.",
 	"mon_range":       "Monitorować można tylko dni od dziś, już otwarte do rezerwacji.",
 	"mon_early":       "Ten dzień nie jest jeszcze otwarty do rezerwacji — dodaj monitor po godzinie otwarcia.",
-	"mon_booked":      "Na ten dzień masz już opłaconą rezerwację.",
+	"mon_booked":      "Na ten dzień masz już rezerwację.",
+	"refreshed":       "Pobrano parkingi i poziomy z serwisu.",
+	"refresh_failed":  "Nie udało się pobrać parkingów i poziomów z serwisu. Spróbuj ponownie albo uruchom „Sprawdź konfigurację”.",
 	"off_added":       "Zapisano urlop. Automat pominie ten dzień.",
 	"off_removed":     "Usunięto urlop. Ten dzień wraca do harmonogramu automatu.",
 	"off_range":       "Urlop można zaznaczyć tylko na dni, których automat jeszcze nie rozpoczął (dalej niż zasięg rezerwacji, do roku naprzód).",
@@ -38,6 +40,7 @@ var flashTexts = map[string]string{
 	"invalid_release": "Nieprawidłowa godzina (format GG:MM).",
 	"invalid_ahead":   "Zasięg rezerwacji musi być liczbą dni od 1 do 90.",
 	"invalid_amount":  "Kwota musi być większa od 0 i nie większa niż 1000 zł.",
+	"invalid_timeout": "Limit czasu żądania rezerwacji musi być liczbą sekund od 5 do 60.",
 	"invalid_monitor": "Nie zapisano ustawień monitora: interwał od 10 do 3600 s, rozrzut od 0 do 50%, okna w formacie GG:MM (początek różny od końca, najwyżej 6 okien).",
 	"error":           "Wystąpił błąd. Spróbuj ponownie.",
 }
@@ -46,7 +49,7 @@ var statusPL = map[string]string{
 	model.StatusPending:     "oczekuje",
 	model.StatusRunning:     "w toku",
 	model.StatusPaid:        "opłacono",
-	model.StatusUnconfirmed: "niepotwierdzona płatność",
+	model.StatusUnconfirmed: "zarezerwowane (płatność niepotwierdzona)",
 	model.StatusFailed:      "nieudana",
 	model.StatusCancelled:   "anulowana",
 	model.StatusSkipped:     "pominięto",
@@ -55,6 +58,12 @@ var statusPL = map[string]string{
 var kindPL = map[string]string{
 	model.KindFuture: "przyszły",
 	model.KindPast:   "bieżący",
+}
+
+// isBooked reports whether a task holds a reservation, paid or with the payment
+// left unconfirmed.
+func isBooked(status string) bool {
+	return status == model.StatusPaid || status == model.StatusUnconfirmed
 }
 
 type taskView struct {
@@ -139,18 +148,18 @@ func (s *Server) monthCells(u model.User, sched, activeMon, daysOff map[string]b
 		if c.Holiday != "" {
 			c.Title += " · " + c.Holiday
 		}
-		hasPaid := false
+		booked := false
 		if t, ok := latest[day]; ok {
 			c.Status, c.Class = statusPL[t.Status], statusClass[t.Status]
 			if c.Status == "" {
 				c.Status = t.Status
 			}
-			hasPaid = t.Status == model.StatusPaid
+			booked = isBooked(t.Status)
 		}
 		if !c.Past {
 			switch {
 			case day <= lastDay:
-				c.CanAdd, c.CanDel = !c.Monitor && !hasPaid, c.Monitor
+				c.CanAdd, c.CanDel = !c.Monitor && !booked, c.Monitor
 			case day == timeutil.AddDays(lastDay, 1) && day == timeutil.AddDays(today, s.aheadDays()) && !c.Monitor:
 				// opens today at the release time
 				c.Opens = s.releaseTime()
@@ -204,6 +213,7 @@ func init() {
 	dashboardRoutes = func(s *Server, mux *http.ServeMux) {
 		mux.HandleFunc("GET /{$}", s.requireUser(s.dashboard))
 		mux.HandleFunc("POST /settings", s.requireUser(s.saveSettings))
+		mux.HandleFunc("POST /settings/refresh", s.requireUser(s.refreshHandler))
 		mux.HandleFunc("GET /settings/levels", s.requireUser(s.levelsHandler))
 		mux.HandleFunc("POST /monitors", s.requireUser(s.addMonitor))
 		mux.HandleFunc("POST /monitors/delete", s.requireUser(s.deleteMonitor))
@@ -305,15 +315,15 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 			k = t.Kind
 		}
 		tv = append(tv, taskView{t.Day, k, st, statusClass[t.Status], t.Detail, t.SpotID, t.Attempts})
+		if isBooked(t.Status) && t.Day >= today {
+			booked++
+			if nearest == "" || t.Day < nearest {
+				nearest = t.Day
+			}
+		}
 		switch t.Status {
 		case model.StatusPaid:
 			paid++
-			if t.Day >= today {
-				booked++
-				if nearest == "" || t.Day < nearest {
-					nearest = t.Day
-				}
-			}
 		case model.StatusUnconfirmed, model.StatusFailed:
 			bad++
 		}
@@ -338,15 +348,16 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	var flashOK, flashErr string
 	msg := r.URL.Query().Get("msg")
 	switch msg {
-	case "saved", "off_added", "off_removed", "mon_added", "mon_removed":
+	case "saved", "off_added", "off_removed", "mon_added", "mon_removed", "refreshed":
 		flashOK = flashTexts[msg]
 	default:
 		flashErr = flashTexts[msg]
 	}
-	plist, perr := s.parkings(r)
+	plist := s.seenParkings()
 	data := map[string]any{
 		"ParkingOpts":      parkingOpts(plist, app.ParkingID),
-		"ParkingsErr":      perr != nil,
+		"CanRefresh":       s.d.Parkings != nil && s.d.Levels != nil,
+		"NoParkings":       len(plist) == 0,
 		"User":             login,
 		"Settings":         u,
 		"Days":             dayOpts(checked),
@@ -366,6 +377,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"Booked":           booked,
 		"Nearest":          nearest,
 		"Monitors":         nMon,
+		"CardWarn":         cardWarning(s.seenCards(), now),
 		"MonLog":           s.monitorLog(),
 		"FlashOK":          flashOK,
 		"FlashErr":         flashErr,
@@ -380,7 +392,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"NoParking":        noParking,
 		"NoPlate":          strings.TrimSpace(u.Plate) == "",
 		"LevelSel":         levelLabel(u.Level),
-		"LevelOpts":        levelOptions(s.cachedLevels(app.ParkingID), u.Level),
+		"LevelOpts":        levelOptions(s.seenLevels(app.ParkingID), u.Level),
 		"LevelRandom":      model.LevelServiceRandom,
 		"LevelRandomLabel": model.LevelServiceRandomLabel,
 	}
@@ -397,9 +409,9 @@ func winRows(p cadence.Plan) []cadence.Window {
 	return rows
 }
 
-// levelLabel is how a stored level is shown ("" = any level).
+// levelLabel is how a stored level is shown.
 func levelLabel(l string) string {
-	if l == model.LevelServiceRandom {
+	if l == "" || l == model.LevelServiceRandom {
 		return model.LevelServiceRandomLabel
 	}
 	return l
@@ -472,6 +484,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 		}
 		app.AheadDays = n
 	}
+	if r.PostForm.Has("reserve_timeout") {
+		n, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("reserve_timeout")))
+		if err != nil || n < store.MinReserveTimeoutSec || n > store.MaxReserveTimeoutSec {
+			redirectMsg(w, r, "invalid_timeout")
+			return
+		}
+		app.ReserveTimeoutSec = n
+	}
 	if r.PostForm.Has("mon_every") {
 		p, ok := parsePlan(r.PostForm)
 		if !ok {
@@ -490,6 +510,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, login stri
 	}
 	plate := strings.ToUpper(strings.TrimSpace(r.PostFormValue("plate")))
 	level := strings.TrimSpace(r.PostFormValue("level"))
+	if level == "" {
+		level = model.LevelServiceRandom
+	}
 	ip := strings.TrimSpace(r.PostFormValue("ip"))
 	if plate == "" || len(plate) > 16 || !validLevel(level) || !validIP(ip) {
 		redirectMsg(w, r, "invalid")
@@ -582,11 +605,11 @@ func (s *Server) addMonitor(w http.ResponseWriter, r *http.Request, login string
 		redirectMsg(w, r, "mon_early")
 		return
 	}
-	if t, err := s.d.Store.GetTask(login, day, model.KindFuture); err == nil && t.Status == model.StatusPaid {
+	if t, err := s.d.Store.GetTask(login, day, model.KindFuture); err == nil && isBooked(t.Status) {
 		redirectMsg(w, r, "mon_booked")
 		return
 	}
-	if t, err := s.d.Store.GetTask(login, day, model.KindPast); err == nil && t.Status == model.StatusPaid {
+	if t, err := s.d.Store.GetTask(login, day, model.KindPast); err == nil && isBooked(t.Status) {
 		redirectMsg(w, r, "mon_booked")
 		return
 	}
@@ -626,7 +649,7 @@ func (s *Server) monitorEvent(level, text string) {
 }
 
 // monLogLimit is how many monitor log lines the panel shows.
-const monLogLimit = 200
+const monLogLimit = 300
 
 type monLogView struct {
 	Time, Day, Level, Text string

@@ -1,6 +1,7 @@
 {{define "content"}}
 {{if .NoPlate}}<section class="card" role="alert"><p>Nie podano numeru rejestracyjnego. <a href="#settings">Uzupełnij go w ustawieniach</a> (musi być taki sam jak w aplikacji serwisu). <a href="/pomoc#zanim-zaczniesz">Co przygotować przed startem</a>.</p></section>{{end}}
 {{if .NoParking}}<section class="card" role="alert"><p>Nie wskazano parkingu. <a href="#settings">Uzupełnij identyfikator parkingu w ustawieniach.</a> Pierwszy raz? <a href="/pomoc#zanim-zaczniesz">Co przygotować przed startem</a>.</p></section>{{end}}
+{{if .CardWarn}}<section class="card" role="alert"><p>{{.CardWarn}}</p></section>{{end}}
 {{if .FlashErr}}<div class="alert err" role="alert">{{.FlashErr}}</div>{{end}}
 <h2 class="section-title">Stan</h2>
 <section id="kpis" class="card stan" aria-label="Stan">
@@ -66,7 +67,7 @@
 <li><span class="cell sample-tile today legend-today" aria-hidden="true"><span class="num">8</span></span><span>dziś (wyróżniona ramka)</span></li>
 <li><span class="cell sample-tile past legend-past" aria-hidden="true"><span class="num">3</span></span><span>dzień, który już minął</span></li>
 <li><span class="cell sample-tile off legend-off" aria-hidden="true"><span class="num">7</span></span><span>dzień wolny — weekend lub święto (nazwa w kratce), przekreślony numer</span></li>
-<li><span class="cell sample-tile"><span class="badges"><span class="badge auto">{{mark "auto"}}<span class="lbl">auto</span></span></span></span><span>rezerwacja automatyczna o {{.Release}} (zaplanowana: kropka i pasek z lewej), poziom: <strong>{{if .LevelSel}}{{.LevelSel}}{{else}}dowolny{{end}}</strong></span></li>
+<li><span class="cell sample-tile"><span class="badges"><span class="badge auto">{{mark "auto"}}<span class="lbl">auto</span></span></span></span><span>rezerwacja automatyczna o {{.Release}} (zaplanowana: kropka i pasek z lewej), poziom: <strong>{{.LevelSel}}</strong></span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge monitor">{{mark "monitor"}}<span class="lbl">monitor</span></span></span></span><span>monitor: dzień już otwarty do rezerwacji, obserwowany co minutę — pierwsze zwolnione miejsce (dowolny poziom) zostanie od razu zarezerwowane i opłacone</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="badge vac">{{mark "vac"}}<span class="lbl">urlop</span></span></span></span><span>urlop: automat pominie ten dzień</span></li>
 </ul>
@@ -77,7 +78,7 @@
 <li><span class="cell sample-tile"><span class="badges"><span class="pill paid">{{mark "paid"}}<span class="lbl">opłacono</span></span></span></span><span>opłacono: miejsce zarezerwowane i opłacone</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="pill running">{{mark "running"}}<span class="lbl">w toku</span></span></span></span><span>w toku: rezerwacja trwa</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="pill pending">{{mark "pending"}}<span class="lbl">oczekuje</span></span></span></span><span>oczekuje na uruchomienie</span></li>
-<li><span class="cell sample-tile"><span class="badges"><span class="pill unconfirmed">{{mark "unconfirmed"}}<span class="lbl">niepotwierdzona</span></span></span></span><span>niepotwierdzona: zarezerwowane, płatność do sprawdzenia</span></li>
+<li><span class="cell sample-tile"><span class="badges"><span class="pill unconfirmed">{{mark "unconfirmed"}}<span class="lbl">zarezerwowane (płatność niepotwierdzona)</span></span></span></span><span>zarezerwowane (płatność niepotwierdzona): sprawdź płatność w aplikacji serwisu</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="pill failed">{{mark "failed"}}<span class="lbl">nieudana</span></span></span></span><span>nieudana: nie udało się zarezerwować</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="pill cancelled">{{mark "cancelled"}}<span class="lbl">anulowana</span></span></span></span><span>anulowana</span></li>
 <li><span class="cell sample-tile"><span class="badges"><span class="pill skipped">{{mark "skipped"}}<span class="lbl">pominięto</span></span></span></span><span>pominięto: urlop, święto albo masz już rezerwację</span></li>
@@ -87,11 +88,11 @@
 </details>
 </section>
 
-<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje i logi monitora">
+<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje i logi">
 <div class="card-head">{{icon "list"}}<h2 class="tab-title">Ostatnie rezerwacje</h2>
 <div class="tabs" role="tablist" aria-label="Widok" hidden>
 <button type="button" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="true" data-tab="tasks">Ostatnie rezerwacje</button>
-<button type="button" role="tab" id="tab-monlog" aria-controls="panel-monlog" aria-selected="false" data-tab="monlog">Logi monitora</button>
+<button type="button" role="tab" id="tab-monlog" aria-controls="panel-monlog" aria-selected="false" data-tab="monlog">Logi</button>
 </div></div>
 <div id="panel-tasks" class="tab-panel" role="tabpanel" aria-labelledby="tab-tasks">
 {{if .Tasks}}<table class="tasks">
@@ -101,12 +102,12 @@
 {{end}}</tbody></table>{{else}}<p class="muted">Brak rezerwacji.</p>{{end}}
 </div>
 <div id="panel-monlog" class="tab-panel" role="tabpanel" aria-labelledby="tab-monlog">
-<h3 class="tab-fallback">{{icon "eye"}}Logi monitora</h3>
+<h3 class="tab-fallback">{{icon "eye"}}Logi</h3>
 {{if .MonLog}}<ol class="monlog">
 {{range .MonLog}}<li class="ml-{{.Level}}"><time>{{.Day}} {{.Time}}</time><span class="ml-text">{{.Text}}{{if gt .Count 1}} <span class="ml-count" title="powtórzone {{.Count}} razy, {{.Range}}">×{{.Count}} · {{.Range}}</span>{{end}}</span></li>
 {{end}}</ol>
-<p class="muted hint">Najnowsze na górze, ostatnie 200 wpisów. Powtarzające się wpisy są łączone (×N i zakres godzin).</p>
-{{else}}<p class="muted">Brak wpisów. Logi pojawią się, gdy dodasz monitor dnia w kalendarzu.</p>{{end}}
+<p class="muted hint">Najnowsze na górze, ostatnie 300 wpisów. Kolumna „Próby” w rezerwacjach liczy wysłane żądania rezerwacji; „próba N/10” w logach liczy też podejścia bez pasującego miejsca lub bez tokenu. Powtarzające się wpisy są łączone (×N i zakres godzin).</p>
+{{else}}<p class="muted">Brak wpisów. Logi pojawią się przy najbliższej rezerwacji automatycznej albo gdy dodasz monitor dnia w kalendarzu.</p>{{end}}
 </div>
 </section>
 </div>
@@ -120,7 +121,8 @@
 <select id="parking_id" name="parking_id" data-levels-url="/settings/levels">
 {{range .ParkingOpts}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select>
-{{if .ParkingsErr}}<p class="muted hint">Nie udało się pobrać listy parkingów</p>{{end}}
+{{if .CanRefresh}}<button type="submit" class="mini" id="refresh-service" form="refresh-form">Pobierz parkingi i poziomy z serwisu</button>
+<p id="refresh-note" class="muted hint" aria-live="polite">{{if .NoParkings}}Lista nie była jeszcze pobrana. {{end}}Panel sam nie łączy się z serwisem; listy pobiera tylko ten przycisk.</p>{{end}}
 <label for="release_time">Godzina otwarcia rezerwacji (GG:MM)</label>
 <input type="text" id="release_time" name="release_time" value="{{.App.ReleaseTime}}" placeholder="GG:MM" maxlength="5">
 <label for="ahead_days">Zasięg rezerwacji (dni naprzód)</label>
@@ -128,6 +130,9 @@
 <p id="ahead-preview" class="muted hint" data-today="{{.NowDay}}" data-now="{{.NowHM}}" aria-live="polite">O godzinie otwarcia automat rezerwuje dzień przypadający tyle dni później.</p>
 <label for="amount">Kwota płatności (zł)</label>
 <input type="text" id="amount" name="amount" value="{{.Amount}}" inputmode="decimal">
+<label for="reserve_timeout">Limit czasu żądania rezerwacji (s)</label>
+<input type="number" id="reserve_timeout" name="reserve_timeout" value="{{.App.ReserveTimeoutSec}}" min="5" max="60" step="1" inputmode="numeric">
+<p class="muted hint">Tyle czekam na odpowiedź serwisu na jedno żądanie rezerwacji, zanim zacznę kolejną próbę. Tuż po otwarciu serwis odpowiada wolno (ok. 6 s lub dłużej), a ponowna próba to kilkanaście sekund straty.</p>
 <h3>Samochód</h3>
 <label for="plate">Numer rejestracyjny</label>
 <input type="text" id="plate" name="plate" value="{{.Settings.Plate}}" required>
@@ -176,6 +181,7 @@
 <div class="save-bar"><button class="btn primary block" type="submit">Zapisz</button></div>
 <a class="btn block" href="/check">Sprawdź konfigurację</a>
 </form>
+<form id="refresh-form" method="post" action="/settings/refresh" hidden></form>
 </section>
 
 </aside>
