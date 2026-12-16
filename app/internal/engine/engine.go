@@ -703,6 +703,7 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 			}
 		}
 	}
+	res.Err = "serwis nie potwierdził płatności, sprawdź ją w jego aplikacji"
 	return res
 }
 

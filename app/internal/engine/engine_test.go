@@ -305,7 +305,7 @@ func TestZeroPollIntervalNoSpin(t *testing.T) {
 func TestUnconfirmed(t *testing.T) {
 	a := &fakeAPI{spots: spots3, status: 1}
 	r := newEng(a, &fakeTok{}, cfg(), NewClaims()).Run(context.Background(), job("u"))
-	if r.Status != model.StatusUnconfirmed || r.ReservationID != "R1" {
+	if r.Status != model.StatusUnconfirmed || r.ReservationID != "R1" || !strings.Contains(r.Err, "nie potwierdził płatności") {
 		t.Fatalf("%+v", r)
 	}
 }

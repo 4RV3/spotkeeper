@@ -24,7 +24,6 @@ import (
 	"spotkeeper/internal/check"
 	"spotkeeper/internal/config"
 	"spotkeeper/internal/engine"
-	"spotkeeper/internal/followup"
 	"spotkeeper/internal/future"
 	"spotkeeper/internal/logging"
 	"spotkeeper/internal/model"
@@ -49,13 +48,12 @@ func sessionSecret(key []byte, appPassword string) []byte {
 
 // app holds the wired components.
 type app struct {
-	cfg      config.Config
-	store    *store.Store
-	future   *future.Future
-	monitor  *monitor.Monitor
-	followup *followup.Followup
-	events   *eventSink
-	handler  http.Handler
+	cfg     config.Config
+	store   *store.Store
+	future  *future.Future
+	monitor *monitor.Monitor
+	events  *eventSink
+	handler http.Handler
 	// settings-backed values the loops read (exposed for tests)
 	releaseTime func() string
 	amount      func() float64
@@ -139,16 +137,10 @@ func build(cfg config.Config) (*app, error) {
 		prep.Invalidate(login)
 		return prep.Session(ctx, login)
 	}
-	// every step of a reservation, the monitor and payment re-checks go to the
-	// log in the panel
+	// every step of a reservation and of the monitor goes to the log in the panel
 	events := newEventSink(st.AddMonitorEvent)
 	eng.Events = events.Add
-	// Unconfirmed payments are re-checked after 5 and 30 min; every result
-	// (paid, unconfirmed, failed) is logged.
-	var results followup.Notifier = logNotifier{}
-	fu := followup.New(pc, prep, st, results, slog.Default())
-	fu.Events = events.Add
-	results = fu.Wrap(results)
+	results := logNotifier{}
 
 	releaseTime := func() string { return settings().ReleaseTime }
 	fut := future.NewFuture(st, prep, eng, results, future.FutureConfig{
@@ -217,7 +209,7 @@ func build(cfg config.Config) (*app, error) {
 			return runCheck(ctx, p)
 		},
 	})
-	return &app{cfg: cfg, store: st, future: fut, monitor: mon, followup: fu, events: events, handler: h,
+	return &app{cfg: cfg, store: st, future: fut, monitor: mon, events: events, handler: h,
 		releaseTime: releaseTime, amount: amount, parkingID: parkingID}, nil
 }
 
@@ -267,7 +259,6 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 			}
 		}()
 	}
-	a.followup.Run(loopCtx) // before the loops: results must see the bound ctx
 	loop("future", a.future.Loop)
 	loop("monitor", a.monitor.Loop)
 
@@ -294,7 +285,6 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 	}
 	wg.Wait()
 	a.monitor.Wait()
-	a.followup.Wait()
 	return result
 }
 

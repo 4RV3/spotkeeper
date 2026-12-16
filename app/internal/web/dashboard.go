@@ -28,7 +28,7 @@ var flashTexts = map[string]string{
 	"mon_bad":         "Nieprawidłowa data. Wybierz dzień z kalendarza.",
 	"mon_range":       "Monitorować można tylko dni od dziś, już otwarte do rezerwacji.",
 	"mon_early":       "Ten dzień nie jest jeszcze otwarty do rezerwacji — dodaj monitor po godzinie otwarcia.",
-	"mon_booked":      "Na ten dzień masz już opłaconą rezerwację.",
+	"mon_booked":      "Na ten dzień masz już rezerwację.",
 	"refreshed":       "Pobrano parkingi i poziomy z serwisu.",
 	"refresh_failed":  "Nie udało się pobrać parkingów i poziomów z serwisu. Spróbuj ponownie albo uruchom „Sprawdź konfigurację”.",
 	"off_added":       "Zapisano urlop. Automat pominie ten dzień.",
@@ -49,7 +49,7 @@ var statusPL = map[string]string{
 	model.StatusPending:     "oczekuje",
 	model.StatusRunning:     "w toku",
 	model.StatusPaid:        "opłacono",
-	model.StatusUnconfirmed: "niepotwierdzona płatność",
+	model.StatusUnconfirmed: "zarezerwowane (płatność niepotwierdzona)",
 	model.StatusFailed:      "nieudana",
 	model.StatusCancelled:   "anulowana",
 	model.StatusSkipped:     "pominięto",
@@ -58,6 +58,12 @@ var statusPL = map[string]string{
 var kindPL = map[string]string{
 	model.KindFuture: "przyszły",
 	model.KindPast:   "bieżący",
+}
+
+// isBooked reports whether a task holds a reservation, paid or with the payment
+// left unconfirmed.
+func isBooked(status string) bool {
+	return status == model.StatusPaid || status == model.StatusUnconfirmed
 }
 
 type taskView struct {
@@ -142,18 +148,18 @@ func (s *Server) monthCells(u model.User, sched, activeMon, daysOff map[string]b
 		if c.Holiday != "" {
 			c.Title += " · " + c.Holiday
 		}
-		hasPaid := false
+		booked := false
 		if t, ok := latest[day]; ok {
 			c.Status, c.Class = statusPL[t.Status], statusClass[t.Status]
 			if c.Status == "" {
 				c.Status = t.Status
 			}
-			hasPaid = t.Status == model.StatusPaid
+			booked = isBooked(t.Status)
 		}
 		if !c.Past {
 			switch {
 			case day <= lastDay:
-				c.CanAdd, c.CanDel = !c.Monitor && !hasPaid, c.Monitor
+				c.CanAdd, c.CanDel = !c.Monitor && !booked, c.Monitor
 			case day == timeutil.AddDays(lastDay, 1) && day == timeutil.AddDays(today, s.aheadDays()) && !c.Monitor:
 				// opens today at the release time
 				c.Opens = s.releaseTime()
@@ -309,15 +315,15 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 			k = t.Kind
 		}
 		tv = append(tv, taskView{t.Day, k, st, statusClass[t.Status], t.Detail, t.SpotID, t.Attempts})
+		if isBooked(t.Status) && t.Day >= today {
+			booked++
+			if nearest == "" || t.Day < nearest {
+				nearest = t.Day
+			}
+		}
 		switch t.Status {
 		case model.StatusPaid:
 			paid++
-			if t.Day >= today {
-				booked++
-				if nearest == "" || t.Day < nearest {
-					nearest = t.Day
-				}
-			}
 		case model.StatusUnconfirmed, model.StatusFailed:
 			bad++
 		}
@@ -599,11 +605,11 @@ func (s *Server) addMonitor(w http.ResponseWriter, r *http.Request, login string
 		redirectMsg(w, r, "mon_early")
 		return
 	}
-	if t, err := s.d.Store.GetTask(login, day, model.KindFuture); err == nil && t.Status == model.StatusPaid {
+	if t, err := s.d.Store.GetTask(login, day, model.KindFuture); err == nil && isBooked(t.Status) {
 		redirectMsg(w, r, "mon_booked")
 		return
 	}
-	if t, err := s.d.Store.GetTask(login, day, model.KindPast); err == nil && t.Status == model.StatusPaid {
+	if t, err := s.d.Store.GetTask(login, day, model.KindPast); err == nil && isBooked(t.Status) {
 		redirectMsg(w, r, "mon_booked")
 		return
 	}

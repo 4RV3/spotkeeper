@@ -221,7 +221,7 @@ func TestSettingsMigrationOldDB(t *testing.T) {
 	}
 }
 
-func TestGetTaskAndListByStatus(t *testing.T) {
+func TestGetTask(t *testing.T) {
 	s := open(t)
 	if err := s.UpsertUser(user("a", "1", true)); err != nil {
 		t.Fatal(err)
@@ -242,13 +242,5 @@ func TestGetTaskAndListByStatus(t *testing.T) {
 	g, err := s.GetTask("a", "d1", "future")
 	if err != nil || g.PaymentID != "P1" || g.Detail != "x" || g.Status != model.StatusUnconfirmed {
 		t.Fatalf("%+v %v", g, err)
-	}
-	l, err := s.ListTasksByStatus(model.StatusUnconfirmed, now.Add(-35*time.Minute))
-	if err != nil || len(l) != 1 || l[0].Day != "d1" {
-		t.Fatalf("%+v %v", l, err)
-	}
-	l, _ = s.ListTasksByStatus(model.StatusUnconfirmed, now.Add(-2*time.Hour))
-	if len(l) != 2 || l[0].Day != "d2" {
-		t.Fatalf("%+v", l)
 	}
 }

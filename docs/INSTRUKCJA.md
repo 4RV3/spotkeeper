@@ -202,12 +202,12 @@ W kalendarzu i w historii (tabela „Ostatnie rezerwacje", kolumny: dzień, typ,
 | oczekuje | zaplanowane, jeszcze nie ruszyło |
 | w toku | rezerwacja trwa |
 | opłacono | miejsce zarezerwowane i opłacone |
-| niepotwierdzona (płatność) | miejsce zarezerwowane, ale serwis nie potwierdził płatności albo nie udało się jej rozpocząć |
+| zarezerwowane (płatność niepotwierdzona) | miejsce zarezerwowane, ale serwis nie potwierdził płatności albo nie udało się jej rozpocząć |
 | nieudana | nie udało się zarezerwować; powód w kolumnie Szczegóły |
 | anulowana | zadanie przerwano (np. zatrzymanie aplikacji) |
 | pominięto | urlop, święto albo masz już rezerwację na ten dzień |
 
-**Niepotwierdzona płatność.** SpotKeeper sprawdza ją jeszcze raz po 5 i po 30 minutach (także po restarcie aplikacji). Jeśli płatność przeszła, status zmienia się na „opłacono". Jeśli nie, w szczegółach pojawia się „płatność nadal niepotwierdzona po 30 min — sprawdź w aplikacji serwisu". Wtedy otwórz aplikację serwisu i sprawdź (opłać) rezerwację ręcznie.
+**Niepotwierdzona płatność.** SpotKeeper czeka na potwierdzenie tylko w trakcie rezerwacji (ok. 40 s). Jeśli go nie dostanie, zostawia status „zarezerwowane (płatność niepotwierdzona)" i później już nie sprawdza. Otwórz wtedy aplikację serwisu i zobacz, czy rezerwacja jest opłacona.
 
 Legendę znaczków w kalendarzu otworzysz przyciskiem **Legenda** pod kalendarzem.
 
@@ -232,7 +232,7 @@ Logi: `docker compose logs -f spotkeeper` oraz `docker compose logs -f turnstile
 | Nic się nie rezerwuje o godzinie otwarcia | „Aktywne" wyłączone, brak zaznaczonych dni, zła godzina, urlop/święto, komputer wyłączony | sprawdź kartę Stan („Następna rezerwacja automatyczna"), Ustawienia i `docker compose ps` |
 | Status „nieudana", szczegóły „Reservation failed after 10 attempts" lub „budget exhausted" | nie było wolnych miejsc (pasujących do poziomu) w czasie prób | rozważ poziom „losowe miejsce z serwisu"; sprawdź godzinę otwarcia |
 | Status „nieudana", „Context verification failed: ..." | usługa `turnstile` nie dostarczyła tokenu | `docker compose logs turnstile` |
-| Status „niepotwierdzona" | serwis nie potwierdził płatności | poczekaj na kontrole po 5 i 30 min; potem sprawdź w aplikacji serwisu; upewnij się, że kwota zgadza się z ceną miejsca |
+| Status „zarezerwowane (płatność niepotwierdzona)" | serwis nie potwierdził płatności w trakcie rezerwacji | sprawdź w aplikacji serwisu; upewnij się, że kwota zgadza się z ceną miejsca |
 | Status „pominięto" | urlop, święto lub masz już rezerwację na ten dzień | nic, to nie błąd |
 
 ## Aktualizacja, kopia zapasowa, odinstalowanie

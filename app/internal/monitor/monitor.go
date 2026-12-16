@@ -507,7 +507,7 @@ func (m *Monitor) attempt(ctx context.Context, mo model.Monitor, now time.Time, 
 		if r.Status == model.StatusPaid {
 			m.event("ok", "%s: zarezerwowano i opłacono miejsce %s — monitor wyłączony", shortDay(mo.Day), r.SpotID)
 		} else {
-			m.event("warn", "%s: zarezerwowano miejsce %s, płatność niepotwierdzona (sprawdzę ponownie) — monitor wyłączony", shortDay(mo.Day), r.SpotID)
+			m.event("warn", "%s: zarezerwowano miejsce %s, płatność niepotwierdzona (sprawdź w aplikacji serwisu) — monitor wyłączony", shortDay(mo.Day), r.SpotID)
 		}
 		m.n.Result(ctx, mo.Login, mo.Day, r)
 		return

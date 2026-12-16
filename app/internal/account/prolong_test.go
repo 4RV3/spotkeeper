@@ -52,7 +52,7 @@ func setup(lifetime time.Duration) (*prolongPC, *Preparer, *clock) {
 	return pc, p, c
 }
 
-// Session (mid-run, followups) leaves a fresh session alone.
+// Session (mid-run) leaves a fresh session alone.
 func TestSessionLeavesFreshSessionAlone(t *testing.T) {
 	pc, p, c := setup(24 * time.Hour)
 	p.Prepare(context.Background(), user, "2026-12-01")

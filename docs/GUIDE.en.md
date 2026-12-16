@@ -204,12 +204,12 @@ In the calendar and in the history (the "Ostatnie rezerwacje" table with columns
 | oczekuje | scheduled, not started yet |
 | w toku | booking in progress |
 | opłacono | spot booked and paid |
-| niepotwierdzona (płatność) | spot booked, but the service did not confirm the payment, or it could not be started |
+| zarezerwowane (płatność niepotwierdzona) | spot booked, but the service did not confirm the payment, or it could not be started |
 | nieudana | booking failed; the reason is in the Details column |
 | anulowana | the task was interrupted (e.g. the app was stopped) |
 | pominięto | day off, holiday, or you already have a booking for that day |
 
-**Unconfirmed payment.** SpotKeeper checks it again after 5 and after 30 minutes (also after an app restart). If the payment went through, the status changes to "opłacono". If not, the details show "płatność nadal niepotwierdzona po 30 min — sprawdź w aplikacji serwisu" (payment still unconfirmed after 30 min, check in the service's app). Then open the service's app and check (pay) the booking manually.
+**Unconfirmed payment.** SpotKeeper waits for the confirmation only during the booking (about 40 s). Without it the status stays "zarezerwowane (płatność niepotwierdzona)" (booked, payment unconfirmed) and is not checked again. Open the service's app and see whether the reservation is paid.
 
 The calendar icons are explained under **Legenda** (Legend) below the calendar.
 
@@ -234,7 +234,7 @@ Logs: `docker compose logs -f spotkeeper` and `docker compose logs -f turnstile`
 | Nothing is booked at the opening time | "Aktywne" is off, no days ticked, wrong time, day off/holiday, computer off | check the status card ("Następna rezerwacja automatyczna"), Settings and `docker compose ps` |
 | Status "nieudana", details "Reservation failed after 10 attempts" or "budget exhausted" | there were no free spots (matching the level) during the attempts | consider level "losowe miejsce z serwisu"; check the opening time |
 | Status "nieudana", "Context verification failed: ..." | the `turnstile` service did not deliver a token | `docker compose logs turnstile` |
-| Status "niepotwierdzona" | the service did not confirm the payment | wait for the checks after 5 and 30 min; then check in the service's app; make sure the amount matches the spot price |
+| Status "zarezerwowane (płatność niepotwierdzona)" | the service did not confirm the payment during the booking | check in the service's app; make sure the amount matches the spot price |
 | Status "pominięto" | day off, holiday, or you already have a booking for that day | nothing, it is not an error |
 
 ## Update, backup, uninstall
