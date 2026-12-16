@@ -27,7 +27,7 @@ func TestLevelLegacyValueMapsToFetched(t *testing.T) {
 	e := newPEnv(t, &calls, fetched, nil)
 	e.st.settings.ParkingID = guidA
 	e.st.users[testLogin] = model.User{Login: testLogin, Plate: "X", Level: "podziemny", Schedule: "1", Active: true}
-	e.get("/settings/levels?parking="+guidA, true)
+	e.refresh(guidA)
 	b := e.do("GET", "/", nil).Body.String()
 	sel := b[strings.Index(b, `<select id="level"`):]
 	sel = sel[:strings.Index(sel, "</select>")]
@@ -121,7 +121,7 @@ func TestLevelServiceRandomOption(t *testing.T) {
 	e := newPEnv(t, &calls, fetched, nil)
 	e.st.settings.ParkingID = guidA
 	e.st.users[testLogin] = model.User{Login: testLogin, Plate: "X", Level: model.LevelServiceRandom, Schedule: "1", Active: true}
-	e.get("/settings/levels?parking="+guidA, true)
+	e.refresh(guidA)
 	b := e.do("GET", "/", nil).Body.String()
 	if !strings.Contains(b, `<option value="@losowe" selected>`+model.LevelServiceRandomLabel+`</option>`) ||
 		!strings.Contains(b, "poziom: <strong>"+model.LevelServiceRandomLabel+"</strong>") ||

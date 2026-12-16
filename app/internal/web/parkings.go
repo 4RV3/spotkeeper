@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -11,31 +13,19 @@ import (
 	"unicode/utf8"
 
 	"spotkeeper/internal/model"
+	"spotkeeper/internal/store"
 )
 
 const (
-	parkingsTTL    = 10 * time.Minute
-	parkingsErrTTL = time.Minute
-	levelsTTL      = time.Hour
 	maxLevelLen    = 100
+	refreshTimeout = 20 * time.Second
 )
-
-type parkingsCache struct {
-	list []model.Parking
-	err  error
-	at   time.Time
-	ttl  time.Duration
-}
-
-type levelsCache struct {
-	levels []string
-	at     time.Time
-}
 
 // parkingOpt is one entry of the parking <select>.
 type parkingOpt struct {
-	ID, Label string
-	Selected  bool
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Selected bool   `json:"selected"`
 }
 
 // parkingLabel renders "Name — City, Street No".
@@ -56,30 +46,26 @@ func parkingLabel(p model.Parking) string {
 	return name + " — " + strings.Join(addr, ", ")
 }
 
-// parkings returns the user's parkings, cached for 10 minutes (a failure for a
-// minute, so a broken service is not hit on every page view).
-func (s *Server) parkings(r *http.Request) ([]model.Parking, error) {
-	if s.d.Parkings == nil {
-		return nil, nil
+// seen reads what the service last answered; a read error is logged and leaves
+// out empty.
+func (s *Server) seen(key string, out any) {
+	if err := s.d.Store.LoadSeen(key, out); err != nil {
+		slog.Warn("seen_read", "key", key, "err", err.Error())
 	}
-	now := s.d.Now()
-	s.cacheMu.Lock()
-	c := s.parkingsC
-	s.cacheMu.Unlock()
-	if !c.at.IsZero() && now.Sub(c.at) < c.ttl {
-		return c.list, c.err
-	}
-	list, err := s.d.Parkings(r.Context())
-	c = parkingsCache{list: list, err: err, at: now, ttl: parkingsTTL}
-	if err != nil {
-		c.ttl = parkingsErrTTL
-		// the panel shows only a generic message; keep the cause in the log
-		slog.Warn("parkings_list_failed", "err", err.Error())
-	}
-	s.cacheMu.Lock()
-	s.parkingsC = c
-	s.cacheMu.Unlock()
-	return list, err
+}
+
+// seenParkings is the parking list from the last refresh.
+func (s *Server) seenParkings() []model.Parking {
+	var l []model.Parking
+	s.seen(store.SeenParkings, &l)
+	return l
+}
+
+// seenLevels is the level list of a parking from its last refresh.
+func (s *Server) seenLevels(parkingID string) []string {
+	m := map[string][]string{}
+	s.seen(store.SeenLevels, &m)
+	return m[parkingID]
 }
 
 // parkingOpts builds the select options (sorted by name). The currently stored
@@ -105,54 +91,94 @@ func parkingOpts(list []model.Parking, current string) []parkingOpt {
 	return out
 }
 
-// levels returns the cached level list of a parking (1 h).
-func (s *Server) levels(r *http.Request, parkingID string) ([]string, error) {
-	now := s.d.Now()
-	s.cacheMu.Lock()
-	c, ok := s.levelsC[parkingID]
-	s.cacheMu.Unlock()
-	if ok && now.Sub(c.at) < levelsTTL {
-		return c.levels, nil
-	}
-	levels, err := s.d.Levels(r.Context(), parkingID)
-	if err != nil {
-		return nil, err
-	}
-	if levels == nil {
-		levels = []string{}
-	}
-	s.cacheMu.Lock()
-	if s.levelsC == nil {
-		s.levelsC = map[string]levelsCache{}
-	}
-	s.levelsC[parkingID] = levelsCache{levels, now}
-	s.cacheMu.Unlock()
-	return levels, nil
-}
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// levelsHandler serves GET /settings/levels?parking=<guid> as {"levels":[...]}.
+// levelsHandler serves GET /settings/levels?parking=<guid> as {"levels":[...]}
+// from the last refresh; it never asks the service.
 func (s *Server) levelsHandler(w http.ResponseWriter, r *http.Request, _ string) {
 	p := strings.TrimSpace(r.URL.Query().Get("parking"))
 	if !guidRe.MatchString(p) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid parking"})
 		return
 	}
-	if s.d.Levels == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "levels unavailable"})
+	writeJSON(w, http.StatusOK, map[string]any{"levels": append([]string{}, s.seenLevels(p)...)})
+}
+
+// refreshHandler serves POST /settings/refresh, the button of the settings form:
+// it asks the service for the parkings and the levels of the chosen parking and
+// saves both. The answer is JSON for the script, otherwise a redirect.
+func (s *Server) refreshHandler(w http.ResponseWriter, r *http.Request, _ string) {
+	if !s.sameOrigin(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	levels, err := s.levels(r, p)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	wantJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
+	fail := func(what string, err error) {
+		slog.Warn("settings_refresh_failed", "what", what, "err", err.Error())
+		if wantJSON {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": what})
+			return
+		}
+		redirectMsg(w, r, "refresh_failed")
+	}
+	if s.d.Parkings == nil || s.d.Levels == nil {
+		fail("unavailable", errors.New("not configured"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), refreshTimeout)
+	defer cancel()
+	list, err := s.d.Parkings(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "levels lookup failed"})
+		fail("parkings", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"levels": levels})
+	if err := s.d.Store.SaveSeen(store.SeenParkings, list); err != nil {
+		fail("save", err)
+		return
+	}
+	current := strings.TrimSpace(r.PostForm.Get("parking_id"))
+	if !r.PostForm.Has("parking_id") { // without the script
+		if a, err := s.d.Store.AppSettings(); err == nil {
+			current = a.ParkingID
+		}
+	}
+	levels := []string{}
+	if guidRe.MatchString(current) {
+		got, err := s.d.Levels(ctx, current)
+		if err != nil {
+			fail("levels", err)
+			return
+		}
+		if len(got) == 0 {
+			// no free spot anywhere: keep the levels known from before
+			got = s.seenLevels(current)
+		}
+		levels = append(levels, got...)
+		all := map[string][]string{}
+		s.seen(store.SeenLevels, &all)
+		if all == nil {
+			all = map[string][]string{}
+		}
+		all[current] = levels
+		if err := s.d.Store.SaveSeen(store.SeenLevels, all); err != nil {
+			fail("save", err)
+			return
+		}
+	}
+	if wantJSON {
+		writeJSON(w, http.StatusOK, map[string]any{"parkings": parkingOpts(list, current), "levels": levels})
+		return
+	}
+	redirectMsg(w, r, "refreshed")
 }
 
 // validLevel accepts model.LevelServiceRandom or the
@@ -223,15 +249,4 @@ func levelOptions(fetched []string, stored string) []levelOpt {
 		out = append(out, levelOpt{extra, label, true})
 	}
 	return out
-}
-
-// cachedLevels returns the level list of a parking only if it is cached.
-func (s *Server) cachedLevels(parkingID string) []string {
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	c, ok := s.levelsC[parkingID]
-	if !ok || s.d.Now().Sub(c.at) >= levelsTTL {
-		return nil
-	}
-	return c.levels
 }

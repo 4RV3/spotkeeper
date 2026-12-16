@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"spotkeeper/internal/model"
 )
@@ -37,48 +36,86 @@ func newPEnv(t *testing.T, calls *[2]int, levels []string, levelsErr error) *dEn
 	return e
 }
 
-func TestParkingPickerRendersSortedSelect(t *testing.T) {
+// refresh clicks the refresh button the way the script does.
+func (e *dEnv) refresh(parking string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", "/settings/refresh", strings.NewReader(url.Values{"parking_id": {parking}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Accept", "application/json")
+	r.AddCookie(e.cookie)
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+// Opening pages never asks the service; only the button does, and its answer
+// is then shown everywhere.
+func TestOnlyRefreshAsksTheService(t *testing.T) {
 	var calls [2]int
-	e := newPEnv(t, &calls, nil, nil)
+	e := newPEnv(t, &calls, []string{"Poziom A", "Poziom B"}, nil)
 	e.st.settings.ParkingID = guidB
-	b := e.do("GET", "/", nil).Body.String()
+	for range 3 {
+		e.get("/", true)
+		e.get("/settings/levels?parking="+guidB, true)
+		e.get("/check", true)
+		e.get("/pomoc", true)
+	}
+	if calls != [2]int{} {
+		t.Fatalf("pages asked the service: %v", calls)
+	}
+	b := get(e, "/")
+	// its own form: Enter in a settings field must save, not ask the service
+	if !strings.Contains(b, `id="refresh-service" form="refresh-form"`) || !strings.Contains(b, "Lista nie była jeszcze pobrana") ||
+		!strings.Contains(b, `<option value="`+guidB+`" selected>`+guidB+`</option>`) {
+		t.Fatal("nothing saved yet: button, note or stored parking missing")
+	}
+	w := e.refresh(guidB)
+	if w.Code != 200 || calls != [2]int{1, 1} || !strings.Contains(w.Body.String(), `"levels":["Poziom A","Poziom B"]`) ||
+		!strings.Contains(w.Body.String(), `{"id":"`+guidB+`","label":"Zielony Parking — Testowo, Probna 2","selected":true}`) {
+		t.Fatal(w.Code, calls, w.Body.String())
+	}
+	b = get(e, "/")
 	a := strings.Index(b, `<option value="`+guidA+`">Parking Testowy — Przykladowo, Wzorcowa 10</option>`)
 	z := strings.Index(b, `<option value="`+guidB+`" selected>Zielony Parking — Testowo, Probna 2</option>`)
-	if !strings.Contains(b, `<select id="parking_id" name="parking_id"`) || a < 0 || z < 0 || a > z {
-		t.Fatalf("picker wrong (a=%d z=%d)", a, z)
-	}
-	if strings.Contains(b, "Nie udało się pobrać listy parkingów") {
-		t.Fatal("unexpected error note")
-	}
-	e.do("GET", "/", nil)
-	if calls[0] != 1 {
-		t.Fatalf("parkings not cached: %d calls", calls[0])
+	if a < 0 || z < 0 || a > z || !strings.Contains(b, `<option value="Poziom A">`) || calls != [2]int{1, 1} {
+		t.Fatalf("picker wrong (a=%d z=%d) calls=%v", a, z, calls)
 	}
 }
 
-func TestParkingPickerCacheExpires(t *testing.T) {
+func TestRefreshErrorsAndFallback(t *testing.T) {
 	var calls [2]int
-	e := newPEnv(t, &calls, nil, nil)
-	now := time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC)
-	e.srv.d.Now = func() time.Time { return now }
-	e.do("GET", "/", nil)
-	now = now.Add(11 * time.Minute)
-	e.do("GET", "/", nil)
-	if calls[0] != 2 {
-		t.Fatalf("calls %d", calls[0])
+	e := newPEnv(t, &calls, []string{"Poziom A"}, nil)
+	if w := e.get("/settings/refresh", true); w.Code != 405 && w.Code != 404 {
+		t.Fatalf("GET refreshes: %d", w.Code)
 	}
-}
-
-func TestParkingPickerErrorKeepsCurrent(t *testing.T) {
-	e := newDEnv(t)
+	// without the script: a redirect back with a message
+	e.st.settings.ParkingID = guidA
+	if w := e.do("POST", "/settings/refresh", nil); !strings.Contains(w.Header().Get("Location"), "msg=refreshed") {
+		t.Fatal(w.Code, w.Header())
+	}
+	// no free spot now: the known levels stay
+	e.srv.d.Levels = func(context.Context, string) ([]string, error) { return nil, nil }
+	if w := e.refresh(guidA); !strings.Contains(w.Body.String(), `"levels":["Poziom A"]`) {
+		t.Fatal(w.Body.String())
+	}
+	// a failure changes nothing
 	e.srv.d.Parkings = func(context.Context) ([]model.Parking, error) { return nil, errors.New("down") }
-	b := e.do("GET", "/", nil).Body.String()
-	if !strings.Contains(b, "Nie udało się pobrać listy parkingów") ||
-		!strings.Contains(b, `<option value="`+fixtureGUID+`" selected>`) || strings.Count(b, `<option value="0`) != 1 {
-		t.Fatal("error fallback wrong")
+	if w := e.refresh(guidA); w.Code != http.StatusBadGateway {
+		t.Fatal(w.Code)
 	}
-	if !strings.Contains(b, `name="parking_id_manual"`) {
-		t.Fatal("manual fallback missing")
+	if w := e.do("POST", "/settings/refresh", nil); !strings.Contains(w.Header().Get("Location"), "refresh_failed") {
+		t.Fatal(w.Header())
+	}
+	if b := get(e, "/"); !strings.Contains(b, "Parking Testowy") || !strings.Contains(b, `name="parking_id_manual"`) {
+		t.Fatal("saved list lost")
+	}
+	// another site cannot trigger it
+	r := httptest.NewRequest("POST", "/settings/refresh", nil)
+	r.Header.Set("Origin", "https://evil.example")
+	r.AddCookie(e.cookie)
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("cross-site refresh: %d", w.Code)
 	}
 }
 
@@ -123,38 +160,23 @@ func (e *dEnv) get(path string, withCookie bool) *httptest.ResponseRecorder {
 func TestLevelsEndpoint(t *testing.T) {
 	var calls [2]int
 	e := newPEnv(t, &calls, []string{"Poziom A", "Poziom B"}, nil)
-	if w := e.get("/settings/levels?parking="+guidA, false); w.Code != http.StatusSeeOther || calls[1] != 0 {
-		t.Fatalf("unauthenticated: %d calls=%d", w.Code, calls[1])
-	}
-	w := e.get("/settings/levels?parking="+guidA, true)
-	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") ||
-		strings.TrimSpace(w.Body.String()) != `{"levels":["Poziom A","Poziom B"]}` {
-		t.Fatal(w.Code, w.Header(), w.Body.String())
-	}
-	e.get("/settings/levels?parking="+guidA, true)
-	if calls[1] != 1 {
-		t.Fatalf("levels not cached: %d calls", calls[1])
-	}
-	e.get("/settings/levels?parking="+guidB, true)
-	if calls[1] != 2 {
-		t.Fatalf("cache must be per parking: %d calls", calls[1])
-	}
-}
-
-func TestLevelsEndpointEmptyBadAndErrors(t *testing.T) {
-	var calls [2]int
-	e := newPEnv(t, &calls, nil, nil)
-	if w := e.get("/settings/levels?parking="+guidA, true); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"levels":[]}` {
-		t.Fatal(w.Code, w.Body.String())
+	if w := e.get("/settings/levels?parking="+guidA, false); w.Code != http.StatusSeeOther {
+		t.Fatalf("unauthenticated: %d", w.Code)
 	}
 	if w := e.get("/settings/levels?parking=nope", true); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
-	e2 := newPEnv(t, &calls, nil, errors.New("down"))
-	if w := e2.get("/settings/levels?parking="+guidA, true); w.Code != http.StatusBadGateway {
-		t.Fatal(w.Code)
+	body := func(p string) string {
+		return strings.TrimSpace(e.get("/settings/levels?parking="+p, true).Body.String())
 	}
-	if w := e2.get("/settings/levels?parking="+guidA, true); calls[1] != 3 || w.Code != http.StatusBadGateway {
-		t.Fatalf("errors must not be cached: %d", calls[1])
+	if b := body(guidA); b != `{"levels":[]}` {
+		t.Fatal(b)
+	}
+	e.refresh(guidA)
+	if b := body(guidA); b != `{"levels":["Poziom A","Poziom B"]}` {
+		t.Fatal(b)
+	}
+	if b := body(guidB); b != `{"levels":[]}` {
+		t.Fatalf("levels are per parking: %s", b)
 	}
 }

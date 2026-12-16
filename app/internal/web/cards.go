@@ -1,54 +1,23 @@
 package web
 
 import (
-	"context"
 	"fmt"
-	"log/slog"
-	"net/http"
 	"time"
 
 	"spotkeeper/internal/model"
+	"spotkeeper/internal/store"
 	"spotkeeper/internal/timeutil"
 )
 
-const (
-	cardsTTL     = 10 * time.Minute
-	cardsErrTTL  = time.Minute
-	cardsTimeout = 5 * time.Second
-	// cardWarnDays is how long before the end of its validity a card is reported.
-	cardWarnDays = 30
-)
+// cardWarnDays is how long before the end of its validity a card is reported.
+const cardWarnDays = 30
 
-type cardsCache struct {
-	list  []model.Card
-	until time.Time
-}
-
-// cards returns the payment cards, cached for 10 minutes (a failure, as an
-// empty list, for a minute).
-func (s *Server) cards(r *http.Request) []model.Card {
-	if s.d.Cards == nil {
-		return nil
-	}
-	now := s.d.Now()
-	s.cacheMu.Lock()
-	c := s.cardsC
-	s.cacheMu.Unlock()
-	if now.Before(c.until) {
-		return c.list
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), cardsTimeout)
-	defer cancel()
-	list, err := s.d.Cards(ctx)
-	c = cardsCache{list: list, until: now.Add(cardsTTL)}
-	if err != nil {
-		slog.Warn("cards_list_failed", "err", err.Error())
-		c = cardsCache{until: now.Add(cardsErrTTL)}
-	}
-	s.cacheMu.Lock()
-	s.cardsC = c
-	s.cacheMu.Unlock()
-	return c.list
+// seenCards are the payment cards as the service listed them during the last
+// reservation or configuration check.
+func (s *Server) seenCards() []model.Card {
+	var l []model.Card
+	s.seen(store.SeenCards, &l)
+	return l
 }
 
 // cardWarning is the panel's warning about the payment card ("" = none): it is
@@ -64,7 +33,7 @@ func cardWarning(cards []model.Card, now time.Time) string {
 		name += " …" + c.LastFour
 	}
 	if c.Expired(now, timeutil.Warsaw) {
-		return fmt.Sprintf("%s straciła ważność (%02d.%d), więc płatności za rezerwacje mogą się nie udać. Dodaj nową kartę w aplikacji serwisu.", name, c.ExpMonth, c.ExpYear)
+		return fmt.Sprintf("%s straciła ważność (%02d.%d), więc płatności za rezerwacje mogą się nie udać. Dodaj nową kartę w aplikacji serwisu, a potem uruchom „Sprawdź konfigurację”.", name, c.ExpMonth, c.ExpYear)
 	}
-	return fmt.Sprintf("%s traci ważność z końcem %02d.%d. Dodaj nową kartę w aplikacji serwisu; SpotKeeper sam na nią przejdzie, gdy obecna wygaśnie.", name, c.ExpMonth, c.ExpYear)
+	return fmt.Sprintf("%s traci ważność z końcem %02d.%d. Dodaj nową kartę w aplikacji serwisu; SpotKeeper sam na nią przejdzie, gdy obecna wygaśnie. To ostrzeżenie zniknie po „Sprawdź konfigurację” albo po następnej rezerwacji.", name, c.ExpMonth, c.ExpYear)
 }

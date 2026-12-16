@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ type dStore struct {
 	off      map[string]map[string]bool
 	mons     map[string]bool // day -> active
 	events   []model.MonitorEvent
+	seen     map[string][]byte
 	settings store.AppSettings
 }
 
@@ -38,6 +40,20 @@ func (f *dStore) ListMonitors(l string) ([]model.Monitor, error) {
 		out = append(out, model.Monitor{Login: l, Day: d, Active: a})
 	}
 	return out, nil
+}
+func (f *dStore) SaveSeen(key string, v any) error {
+	b, err := json.Marshal(v)
+	if f.seen == nil {
+		f.seen = map[string][]byte{}
+	}
+	f.seen[key] = b
+	return err
+}
+func (f *dStore) LoadSeen(key string, out any) error {
+	if b, ok := f.seen[key]; ok {
+		return json.Unmarshal(b, out)
+	}
+	return nil
 }
 func (f *dStore) AddMonitorEvent(at time.Time, level, text string) error {
 	f.events = append([]model.MonitorEvent{{At: at, LastAt: at, Count: 1, Level: level, Text: text}}, f.events...)

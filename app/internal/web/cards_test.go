@@ -1,13 +1,12 @@
 package web
 
 import (
-	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"spotkeeper/internal/model"
+	"spotkeeper/internal/store"
 )
 
 func TestCardWarning(t *testing.T) {
@@ -34,22 +33,14 @@ func TestCardWarning(t *testing.T) {
 	}
 }
 
-// The warning is on the dashboard, the list is cached and a failure is quiet.
+// The warning uses the cards seen during the last reservation or check.
 func TestDashboardCardWarning(t *testing.T) {
 	e := newDEnv(t) // 2026-10-24
-	calls := 0
-	var fail error
-	e.srv.d.Cards = func(context.Context) ([]model.Card, error) {
-		calls++
-		return []model.Card{{ID: "a", Status: 1, ClientHash: "h", LastFour: "1234", ExpYear: 2026, ExpMonth: 10}}, fail
+	if b := get(e, "/"); strings.Contains(b, "ważność z końcem") {
+		t.Fatal("warning without any card seen")
 	}
-	get(e, "/")
-	if b := get(e, "/"); !strings.Contains(b, "…1234 traci ważność z końcem 10.2026") || calls != 1 {
-		t.Fatalf("calls %d, warning shown: %v", calls, strings.Contains(b, "traci ważność"))
-	}
-	e.srv.cardsC = cardsCache{}
-	fail = errors.New("down")
-	if b := get(e, "/"); strings.Contains(b, "traci ważność") {
-		t.Fatal("warning from a failed lookup")
+	_ = e.st.SaveSeen(store.SeenCards, []model.Card{{Status: 1, ClientHash: "seen", LastFour: "1234", ExpYear: 2026, ExpMonth: 10}})
+	if b := get(e, "/"); !strings.Contains(b, "…1234 traci ważność z końcem 10.2026") {
+		t.Fatal("no warning")
 	}
 }

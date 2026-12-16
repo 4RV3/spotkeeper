@@ -142,7 +142,14 @@ func TestWireBookingContext(t *testing.T) {
 }
 
 func TestWireCheckoutContext(t *testing.T) {
-	c, rec := wireServer(t, `{}`)
+	c, rec := wireServer(t, `[]`)
+	seen := 0
+	c.OnCards = func([]model.Card) { seen++ }
+	defer func() {
+		if seen != 1 {
+			t.Errorf("cards reported %d times", seen)
+		}
+	}()
 	spot := "59c12250-6ccf-4e9f-96f7-000000000021"
 	if err := c.CheckoutContext(context.Background(), "j", logParking, spot, logStart, logEnd); err != nil {
 		t.Fatal(err)

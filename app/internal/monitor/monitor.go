@@ -34,7 +34,8 @@ type Preparer interface {
 }
 
 // Warmer is the optional part of Preparer that refreshes in the background what
-// Prepare uses, so that a freed spot is booked without waiting for it.
+// Prepare needs from outside the reservation service (the payment IP), so that a
+// freed spot is booked without waiting for it.
 type Warmer interface {
 	Warm(ctx context.Context, u model.User)
 }

@@ -31,6 +31,8 @@ type Client struct {
 	warsaw     *time.Location
 	// UserAgent, if set, is sent as the User-Agent header of every call.
 	UserAgent string
+	// OnCards, if set, receives every card list the service returns.
+	OnCards func([]model.Card)
 }
 
 // params is an ordered query string: keys are sent in the order given, the
@@ -248,6 +250,9 @@ func (c *Client) CreditCards(ctx context.Context, jwt, parkingID string) ([]mode
 		if y := out[i].ExpYear; y > 0 && y < 100 {
 			out[i].ExpYear = 2000 + y
 		}
+	}
+	if c.OnCards != nil {
+		c.OnCards(out)
 	}
 	return out, nil
 }
@@ -507,7 +512,10 @@ func (c *Client) CheckoutContext(ctx context.Context, jwt, parkingID, spotID str
 	pq := params{{"parkingId", parkingID}}
 	return parallel(
 		func() error { return c.get(ctx, jwt, "Vehicles/v2", pq) },
-		func() error { return c.get(ctx, jwt, "Payments/v2/credit-cards", pq) },
+		func() error {
+			_, err := c.CreditCards(ctx, jwt, parkingID) // reported to OnCards
+			return err
+		},
 		func() error { return c.get(ctx, jwt, "Payments/v2/configurations", pq) },
 	)
 }

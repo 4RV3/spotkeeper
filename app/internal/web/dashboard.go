@@ -29,6 +29,8 @@ var flashTexts = map[string]string{
 	"mon_range":       "Monitorować można tylko dni od dziś, już otwarte do rezerwacji.",
 	"mon_early":       "Ten dzień nie jest jeszcze otwarty do rezerwacji — dodaj monitor po godzinie otwarcia.",
 	"mon_booked":      "Na ten dzień masz już opłaconą rezerwację.",
+	"refreshed":       "Pobrano parkingi i poziomy z serwisu.",
+	"refresh_failed":  "Nie udało się pobrać parkingów i poziomów z serwisu. Spróbuj ponownie albo uruchom „Sprawdź konfigurację”.",
 	"off_added":       "Zapisano urlop. Automat pominie ten dzień.",
 	"off_removed":     "Usunięto urlop. Ten dzień wraca do harmonogramu automatu.",
 	"off_range":       "Urlop można zaznaczyć tylko na dni, których automat jeszcze nie rozpoczął (dalej niż zasięg rezerwacji, do roku naprzód).",
@@ -205,6 +207,7 @@ func init() {
 	dashboardRoutes = func(s *Server, mux *http.ServeMux) {
 		mux.HandleFunc("GET /{$}", s.requireUser(s.dashboard))
 		mux.HandleFunc("POST /settings", s.requireUser(s.saveSettings))
+		mux.HandleFunc("POST /settings/refresh", s.requireUser(s.refreshHandler))
 		mux.HandleFunc("GET /settings/levels", s.requireUser(s.levelsHandler))
 		mux.HandleFunc("POST /monitors", s.requireUser(s.addMonitor))
 		mux.HandleFunc("POST /monitors/delete", s.requireUser(s.deleteMonitor))
@@ -339,15 +342,16 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 	var flashOK, flashErr string
 	msg := r.URL.Query().Get("msg")
 	switch msg {
-	case "saved", "off_added", "off_removed", "mon_added", "mon_removed":
+	case "saved", "off_added", "off_removed", "mon_added", "mon_removed", "refreshed":
 		flashOK = flashTexts[msg]
 	default:
 		flashErr = flashTexts[msg]
 	}
-	plist, perr := s.parkings(r)
+	plist := s.seenParkings()
 	data := map[string]any{
 		"ParkingOpts":      parkingOpts(plist, app.ParkingID),
-		"ParkingsErr":      perr != nil,
+		"CanRefresh":       s.d.Parkings != nil && s.d.Levels != nil,
+		"NoParkings":       len(plist) == 0,
 		"User":             login,
 		"Settings":         u,
 		"Days":             dayOpts(checked),
@@ -367,7 +371,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"Booked":           booked,
 		"Nearest":          nearest,
 		"Monitors":         nMon,
-		"CardWarn":         cardWarning(s.cards(r), now),
+		"CardWarn":         cardWarning(s.seenCards(), now),
 		"MonLog":           s.monitorLog(),
 		"FlashOK":          flashOK,
 		"FlashErr":         flashErr,
@@ -382,7 +386,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"NoParking":        noParking,
 		"NoPlate":          strings.TrimSpace(u.Plate) == "",
 		"LevelSel":         levelLabel(u.Level),
-		"LevelOpts":        levelOptions(s.cachedLevels(app.ParkingID), u.Level),
+		"LevelOpts":        levelOptions(s.seenLevels(app.ParkingID), u.Level),
 		"LevelRandom":      model.LevelServiceRandom,
 		"LevelRandomLabel": model.LevelServiceRandomLabel,
 	}

@@ -81,6 +81,9 @@ type Store interface {
 	RemoveMonitor(login, day string) error
 	ListMonitors(login string) ([]model.Monitor, error)
 	GetTask(login, day, kind string) (model.Task, error)
+	// LoadSeen and SaveSeen keep what the service last answered (store.Seen…).
+	LoadSeen(key string, out any) error
+	SaveSeen(key string, v any) error
 	AddMonitorEvent(at time.Time, level, text string) error
 	ListMonitorEvents(limit int) ([]model.MonitorEvent, error)
 	AppSettings() (store.AppSettings, error)
@@ -104,12 +107,11 @@ type Deps struct {
 	Check func(ctx context.Context) []check.Step
 	// CheckStream is Check with step progress callbacks (optional; POST /check/stream).
 	CheckStream func(ctx context.Context, progress func(i int, name string, done bool, s check.Step)) []check.Step
-	// Parkings lists the parkings for the picker (nil: the picker only shows the
-	// stored one). Levels lists the spot levels of a parking.
+	// Parkings and Levels ask the service for the parkings and for the spot levels
+	// of one. They are called only when the user clicks the refresh button
+	// (nil: no button); pages show what was saved then.
 	Parkings func(ctx context.Context) ([]model.Parking, error)
 	Levels   func(ctx context.Context, parkingID string) ([]string, error)
-	// Cards lists the account's payment cards, for the expiry warning (optional).
-	Cards func(ctx context.Context) ([]model.Card, error)
 }
 
 // Server is the HTTP handler.
@@ -119,11 +121,6 @@ type Server struct {
 	tmpl  map[string]*template.Template
 	mu    sync.Mutex
 	fails map[string][]time.Time
-
-	cacheMu   sync.Mutex
-	parkingsC parkingsCache
-	levelsC   map[string]levelsCache
-	cardsC    cardsCache
 }
 
 // releaseTime is the daily "HH:MM" (Europe/Warsaw) the day AheadDays ahead opens:

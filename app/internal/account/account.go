@@ -49,7 +49,6 @@ type entry struct {
 	// vehicle/card resolved for plate; valid only while sess is reused.
 	plate, vid, cid string
 	resolved        time.Time // when vehicle and card were read
-	warming         bool      // Warm is reading them again
 }
 
 // Preparer builds jobs from users, caching service sessions per login.
@@ -296,7 +295,8 @@ func (p *Preparer) Prepare(ctx context.Context, u model.User, day string) (model
 }
 
 // Quick is a Preparer for the monitor: a freed spot is booked on the cached
-// session, vehicle and card without any call first; Warm keeps them fresh.
+// session, vehicle and card without any call first. The card is then taken from
+// the list read during the reservation itself.
 type Quick struct{ *Preparer }
 
 // Prepare builds the Job from what is cached (reading what is missing).
@@ -304,38 +304,23 @@ func (q Quick) Prepare(ctx context.Context, u model.User, day string) (model.Job
 	return q.prepare(ctx, u, day, true)
 }
 
-// Warm refreshes what Quick uses: the payment IP and, once they are older than
-// resolveTTL, the vehicle and card. It does not hold up a concurrent Prepare;
-// with nothing cached yet there is nothing to refresh.
+// Warm refreshes the payment IP that Quick uses. It calls only the IP service,
+// never the reservation service.
 func (p *Preparer) Warm(ctx context.Context, u model.User) {
 	if u.IP == "" && p.PublicIP != nil {
 		_, _ = p.PublicIP(ctx) // cached by the lookup; Prepare reports errors
 	}
+}
+
+// Stale makes the next Prepare read vehicle and card again.
+func (p *Preparer) Stale(login string) {
 	p.mu.Lock()
-	e := p.cache[u.Login]
+	e := p.cache[login]
 	p.mu.Unlock()
-	if e == nil {
-		return
-	}
-	want := normPlate(u.Plate)
-	e.mu.Lock()
-	if e.vid == "" || e.plate != want || e.warming || p.now().Sub(e.resolved) < resolveTTL {
+	if e != nil {
+		e.mu.Lock()
+		e.resolved = time.Time{}
 		e.mu.Unlock()
-		return
-	}
-	e.warming = true
-	jwt := e.sess.JWT
-	e.mu.Unlock()
-	vid, cid, err := p.resolve(ctx, jwt, u.Plate)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.warming = false
-	if err != nil {
-		slog.Warn("vehicle_card_refresh_failed", "login", u.Login, "err", err.Error())
-		return
-	}
-	if e.plate == want {
-		e.vid, e.cid, e.resolved = vid, cid, p.now()
 	}
 }
 

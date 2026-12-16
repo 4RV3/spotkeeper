@@ -121,7 +121,8 @@
 <select id="parking_id" name="parking_id" data-levels-url="/settings/levels">
 {{range .ParkingOpts}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select>
-{{if .ParkingsErr}}<p class="muted hint">Nie udało się pobrać listy parkingów</p>{{end}}
+{{if .CanRefresh}}<button type="submit" class="mini" id="refresh-service" form="refresh-form">Pobierz parkingi i poziomy z serwisu</button>
+<p id="refresh-note" class="muted hint" aria-live="polite">{{if .NoParkings}}Lista nie była jeszcze pobrana. {{end}}Panel sam nie łączy się z serwisem; listy pobiera tylko ten przycisk.</p>{{end}}
 <label for="release_time">Godzina otwarcia rezerwacji (GG:MM)</label>
 <input type="text" id="release_time" name="release_time" value="{{.App.ReleaseTime}}" placeholder="GG:MM" maxlength="5">
 <label for="ahead_days">Zasięg rezerwacji (dni naprzód)</label>
@@ -180,6 +181,7 @@
 <div class="save-bar"><button class="btn primary block" type="submit">Zapisz</button></div>
 <a class="btn block" href="/check">Sprawdź konfigurację</a>
 </form>
+<form id="refresh-form" method="post" action="/settings/refresh" hidden></form>
 </section>
 
 </aside>

@@ -129,6 +129,10 @@ func build(cfg config.Config) (*app, error) {
 	}, engine.NewClaims())
 	amount := func() float64 { return settings().PaymentAmount }
 	eng.Amount = amount
+	// the card list read during a reservation decides which card pays
+	cards := &cardBook{save: func(l []model.Card) error { return st.SaveSeen(store.SeenCards, l) }}
+	pc.OnCards = cards.Seen
+	eng.CardID = cards.Pick
 	eng.ReserveTimeout = func() time.Duration { return time.Duration(settings().ReserveTimeoutSec) * time.Second }
 	// A session that expires mid-run (HTTP 401) gets one fresh login.
 	eng.Relogin = func(ctx context.Context, login string) (string, error) {
@@ -172,6 +176,7 @@ func build(cfg config.Config) (*app, error) {
 		Events: events.Add,
 	})
 	runCheck := func(ctx context.Context, progress func(int, string, bool, check.Step)) []check.Step {
+		prep.Stale(cfg.Login) // a card or car added a moment ago must be seen
 		return check.Run(ctx, check.Deps{
 			User:     func() (model.User, error) { return st.GetUser(cfg.Login) },
 			Settings: st.AppSettings,
@@ -199,13 +204,6 @@ func build(cfg config.Config) (*app, error) {
 				return nil, err
 			}
 			return pc.ParkingsList(ctx, jwt)
-		},
-		Cards: func(ctx context.Context) ([]model.Card, error) {
-			jwt, err := prep.Session(ctx, cfg.Login)
-			if err != nil {
-				return nil, err
-			}
-			return pc.CreditCards(ctx, jwt, parkingID())
 		},
 		Levels: func(ctx context.Context, parkingID string) ([]string, error) {
 			jwt, err := prep.Session(ctx, cfg.Login)

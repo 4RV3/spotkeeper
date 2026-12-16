@@ -158,7 +158,7 @@ Po zalogowaniu zobaczysz stan, kalendarz, historię rezerwacji i kartę **Ustawi
 
 W karcie **Ustawienia** uzupełnij po kolei:
 
-1. **Parking.** Wybierz parking z listy (lista jest pobierana z serwisu, widzisz tylko parkingi, do których masz dostęp). Jeśli lista się nie wczytuje, rozwiń **Zaawansowane** i wpisz identyfikator parkingu (GUID, 36 znaków) w polu „Identyfikator parkingu (ręcznie)". Wpisany ręcznie ma pierwszeństwo przed listą.
+1. **Parking.** Kliknij **Pobierz parkingi i poziomy z serwisu** i wybierz parking z listy (po zmianie parkingu kliknij ponownie, żeby pobrać jego poziomy; panel sam z siebie nie łączy się z serwisem, widzisz tylko parkingi, do których masz dostęp). Jeśli lista się nie wczytuje, rozwiń **Zaawansowane** i wpisz identyfikator parkingu (GUID, 36 znaków) w polu „Identyfikator parkingu (ręcznie)". Wpisany ręcznie ma pierwszeństwo przed listą.
 2. **Godzina otwarcia rezerwacji** (GG:MM, czas polski, domyślnie 11:00). To godzina, o której serwis otwiera rezerwację nowego dnia. Sprawdź ją w aplikacji serwisu: zobacz, o której pojawiają się miejsca na dzień odległy o 28 dni. Wpisz tę godzinę dokładnie, bo SpotKeeper nie pobiera jej z serwisu. Pod nią ustawiasz **Zasięg rezerwacji** (1–90 dni, domyślnie 28): ile dni po dniu uruchomienia przypada rezerwowany dzień. Pod polem od razu widać podgląd: kiedy będzie najbliższe uruchomienie i na jaki dzień.
 3. **Kwota płatności** (zł, domyślnie 15). To kwota zapasowa: po rezerwacji SpotKeeper pobiera cenę z serwisu (jak aplikacja mobilna) i płaci nią, a wpisaną kwotę używa tylko wtedy, gdy serwis jej nie poda. Dozwolone: od 0,01 do 1000 zł (separator może być kropką albo przecinkiem). Pod nią jest **Limit czasu żądania rezerwacji** (5–60 s, domyślnie 20): tyle SpotKeeper czeka na odpowiedź serwisu na jedno żądanie, zanim zacznie kolejną próbę.
 4. **Numer rejestracyjny.** Taki sam jak przy samochodzie w aplikacji serwisu (spacje i wielkość liter nie mają znaczenia).
@@ -223,7 +223,7 @@ Logi: `docker compose logs -f spotkeeper` oraz `docker compose logs -f turnstile
 | `turnstile` zostaje `unhealthy` lub `starting` | za mało pamięci, pierwszy rozruch, błąd przeglądarki | poczekaj 1-2 minuty; `docker compose logs turnstile`; zapewnij ok. 2 GB RAM; na arm64 patrz [turnstile/README.md](../turnstile/README.md) |
 | „Zaloguj się" odrzuca hasło | to hasło do panelu (`APP_PASSWORD`), nie do serwisu; po 5 błędach blokada na 15 min | wpisz wartość z pliku; poczekaj 15 minut |
 | Po zmianie `APP_PASSWORD` panel wylogował | zmiana hasła unieważnia wszystkie sesje | zaloguj się nowym hasłem |
-| Lista parkingów pusta lub „Nie udało się pobrać listy parkingów" | błędny login/hasło/domena albo serwis nie odpowiada | uruchom Sprawdź konfigurację; w razie potrzeby wpisz GUID ręcznie (Zaawansowane) |
+| Lista parkingów pusta lub „Nie udało się pobrać z serwisu" | błędny login/hasło/domena albo serwis nie odpowiada | uruchom Sprawdź konfigurację; w razie potrzeby wpisz GUID ręcznie (Zaawansowane) |
 | Lista poziomów pusta | brak wolnych miejsc w żadnym dniu | to normalne; zapisany poziom jest zachowany, lub wybierz „losowe miejsce z serwisu" |
 | Kontrola: ✗ Logowanie | zły login/hasło lub domena | popraw `ACCOUNT_LOGIN`, `ACCOUNT_PASSWORD`, `API_DOMAIN`; `docker compose up -d` |
 | Kontrola: ✗ Pojazd i karta | brak samochodu o tym numerze lub aktywnej karty | dodaj w aplikacji serwisu albo popraw numer w Ustawieniach |

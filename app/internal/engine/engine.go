@@ -106,6 +106,9 @@ type Engine struct {
 	Relogin func(ctx context.Context, login string) (string, error)
 	// Amount, if set and > 0, overrides cfg.PaymentAmount at each payment.
 	Amount func() float64
+	// CardID, if set, names the card to pay with from the list read during the
+	// reservation ("" = the one chosen when the job was prepared).
+	CardID func() string
 	// ReserveTimeout, if set and > 0, limits one reservation request (read once
 	// per Run); otherwise defaultReserveTimeout.
 	ReserveTimeout func() time.Duration
@@ -656,9 +659,15 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 		amount = amt.Total
 	}
 
+	cardID := job.CardID
+	if e.CardID != nil {
+		if id := e.CardID(); id != "" {
+			cardID = id
+		}
+	}
 	var payID string
 	if err := e.retry(ctx, job, st, func(jwt string) (err error) {
-		payID, err = e.api.StartCardPayment(ctx, jwt, job.CardID, amount, resID, job.IP)
+		payID, err = e.api.StartCardPayment(ctx, jwt, cardID, amount, resID, job.IP)
 		return
 	}); err != nil {
 		res.Err = "start payment: " + err.Error()
