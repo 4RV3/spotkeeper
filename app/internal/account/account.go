@@ -33,6 +33,9 @@ const (
 	// prolongMin: a session with less left than this is not prolonged (the
 	// call could race the expiry); a fresh login is used instead.
 	prolongMin = 30 * time.Second
+	// resolveTTL: an older vehicle and card are read again, so a card added or
+	// replaced in the service's app is noticed although the session lives on.
+	resolveTTL = time.Hour
 )
 
 // SecretGetter reads stored passwords.
@@ -45,6 +48,7 @@ type entry struct {
 	sess model.Session
 	// vehicle/card resolved for plate; valid only while sess is reused.
 	plate, vid, cid string
+	resolved        time.Time // when vehicle and card were read
 }
 
 // Preparer builds jobs from users, caching service sessions per login.
@@ -110,10 +114,15 @@ func (p *Preparer) session(ctx context.Context, login, plate string) (model.Sess
 	if err := p.ensure(ctx, e, login, true); err != nil {
 		return model.Session{}, "", "", err
 	}
-	if e.vid != "" && e.plate == want {
-		return e.sess, e.vid, e.cid, nil
+	if e.vid == "" || e.plate != want {
+		return p.fill(ctx, e, want, plate)
 	}
-	return p.fill(ctx, e, want, plate)
+	if p.now().Sub(e.resolved) >= resolveTTL {
+		if _, _, _, err := p.fill(ctx, e, want, plate); err != nil {
+			slog.Warn("vehicle_card_refresh_failed", "login", login, "err", err.Error())
+		}
+	}
+	return e.sess, e.vid, e.cid, nil
 }
 
 // ensure leaves a usable session in e (e.mu must be held). A cached, still
@@ -182,7 +191,7 @@ func (p *Preparer) fill(ctx context.Context, e *entry, want, plate string) (mode
 	if err != nil {
 		return model.Session{}, "", "", err
 	}
-	e.plate, e.vid, e.cid = want, vid, cid
+	e.plate, e.vid, e.cid, e.resolved = want, vid, cid, p.now()
 	return e.sess, vid, cid, nil
 }
 
@@ -231,12 +240,14 @@ func (p *Preparer) findCard(ctx context.Context, jwt, parkingID string) (string,
 	if err != nil {
 		return "", fmt.Errorf("credit cards: %w", err)
 	}
-	for _, c := range cs {
-		if c.Status == 1 && c.ClientHash != "" {
-			return c.ID, nil
-		}
+	c, ok := model.PickCard(cs, p.now(), timeutil.Warsaw)
+	if !ok {
+		return "", fmt.Errorf("no usable card")
 	}
-	return "", fmt.Errorf("no usable card")
+	if c.Expired(p.now(), timeutil.Warsaw) {
+		slog.Warn("card_expired", "last_four", c.LastFour, "valid_to", fmt.Sprintf("%02d.%d", c.ExpMonth, c.ExpYear))
+	}
+	return c.ID, nil
 }
 
 // Session returns a valid JWT for any service login, using the password

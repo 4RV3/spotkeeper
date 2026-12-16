@@ -367,6 +367,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, login string)
 		"Booked":           booked,
 		"Nearest":          nearest,
 		"Monitors":         nMon,
+		"CardWarn":         cardWarning(s.cards(r), now),
 		"MonLog":           s.monitorLog(),
 		"FlashOK":          flashOK,
 		"FlashErr":         flashErr,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"sync"
@@ -176,5 +177,24 @@ func TestWireUserAgent(t *testing.T) {
 	c.Vehicles(context.Background(), "j", "")
 	if rec.agent[0] != "okhttp/4.12.0" {
 		t.Fatal(rec.agent)
+	}
+}
+
+// Card dates as in the app 4.8.3 log (strings); odd values never hide a card.
+func TestCreditCardDates(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"isSuccess":true,"result":[
+{"id":"a","clientHash":"h","validityDateMonth":"12","validityDateYear":"2026","lastFourDigits":"1234","status":1},
+{"id":"b","clientHash":"h","validityDateMonth":3,"validityDateYear":"29","status":1},
+{"id":"c","clientHash":"h","validityDateMonth":null,"validityDateYear":"x","status":1}]}`))
+	}))
+	defer srv.Close()
+	cs, err := New(srv.URL+"/api", "4.8.3", srv.Client()).CreditCards(context.Background(), "j", "P")
+	if err != nil || len(cs) != 3 {
+		t.Fatal(cs, err)
+	}
+	if cs[0].ExpMonth != 12 || cs[0].ExpYear != 2026 || cs[0].LastFour != "1234" ||
+		cs[1].ExpMonth != 3 || cs[1].ExpYear != 2029 || cs[2].ExpMonth != 0 || cs[2].ExpYear != 0 || !cs[2].Usable() {
+		t.Fatalf("%+v", cs)
 	}
 }

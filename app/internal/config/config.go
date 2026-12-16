@@ -61,8 +61,9 @@ type Config struct {
 const DefaultUserAgent = "ParkCashMobile/1 CFNetwork/3826.600.41 Darwin/24.6.0"
 
 // DefaultAppVersion is the mobile app version sent in x-pc-mobile-app-version
-// (APP_VERSION overrides it): the one in the latest debug log (2026-11-24).
-const DefaultAppVersion = "4.8.1"
+// (APP_VERSION overrides it): the one in the latest debug log (2026-12-16;
+// its booking flow is the same as in 4.8.1).
+const DefaultAppVersion = "4.8.3"
 
 // loader reads variables with defaults and remembers the first parse error.
 type loader struct {

@@ -20,13 +20,6 @@ type Vehicle struct {
 	Plate string
 }
 
-// Card is a payment card.
-type Card struct {
-	ID         string
-	Status     int
-	ClientHash string
-}
-
 // Amount is what a reservation costs, per Payments/amount.
 type Amount struct {
 	Total float64

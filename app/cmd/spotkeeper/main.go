@@ -200,6 +200,13 @@ func build(cfg config.Config) (*app, error) {
 			}
 			return pc.ParkingsList(ctx, jwt)
 		},
+		Cards: func(ctx context.Context) ([]model.Card, error) {
+			jwt, err := prep.Session(ctx, cfg.Login)
+			if err != nil {
+				return nil, err
+			}
+			return pc.CreditCards(ctx, jwt, parkingID())
+		},
 		Levels: func(ctx context.Context, parkingID string) ([]string, error) {
 			jwt, err := prep.Session(ctx, cfg.Login)
 			if err != nil {

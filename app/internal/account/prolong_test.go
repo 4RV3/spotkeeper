@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -131,11 +132,16 @@ func TestPastHalfLifetimeProlongsAndKeepsVehicle(t *testing.T) {
 	if err != nil || j.JWT != "jwt-p1" || pc.logins != 1 || len(pc.prolongs) != 1 || pc.prolongs[0] != "jwt" {
 		t.Fatalf("%v jwt=%s logins=%d prolongs=%v", err, j.JWT, pc.logins, pc.prolongs)
 	}
-	if pc.vehCalls != veh || j.VehicleID != "v1" || j.CardID != "c1" {
-		t.Fatalf("vehicle/card re-resolved: %d->%d %+v", veh, pc.vehCalls, j)
+	// vehicle and card are older than resolveTTL: read once more, no new login
+	if pc.vehCalls != veh+1 || j.VehicleID != "v1" || j.CardID != "c1" {
+		t.Fatalf("vehicle/card: %d->%d %+v", veh, pc.vehCalls, j)
+	}
+	if p.Prepare(context.Background(), user, "2026-12-01"); pc.vehCalls != veh+1 {
+		t.Fatalf("vehicle/card re-resolved within the hour: %d", pc.vehCalls)
 	}
 	// the prolonged session is fresh again: no further call
-	if jwt, _ := p.Session(context.Background(), user.Login); jwt != "jwt-p1" || len(pc.prolongs) != 1 {
+	n, last := len(pc.prolongs), fmt.Sprintf("jwt-p%d", len(pc.prolongs))
+	if jwt, _ := p.Session(context.Background(), user.Login); jwt != last || len(pc.prolongs) != n || pc.logins != 1 {
 		t.Fatal(jwt, pc.prolongs)
 	}
 }

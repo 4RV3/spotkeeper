@@ -108,6 +108,8 @@ type Deps struct {
 	// stored one). Levels lists the spot levels of a parking.
 	Parkings func(ctx context.Context) ([]model.Parking, error)
 	Levels   func(ctx context.Context, parkingID string) ([]string, error)
+	// Cards lists the account's payment cards, for the expiry warning (optional).
+	Cards func(ctx context.Context) ([]model.Card, error)
 }
 
 // Server is the HTTP handler.
@@ -121,6 +123,7 @@ type Server struct {
 	cacheMu   sync.Mutex
 	parkingsC parkingsCache
 	levelsC   map[string]levelsCache
+	cardsC    cardsCache
 }
 
 // releaseTime is the daily "HH:MM" (Europe/Warsaw) the day AheadDays ahead opens:

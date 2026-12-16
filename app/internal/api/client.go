@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -227,6 +228,11 @@ func (c *Client) CreditCards(ctx context.Context, jwt, parkingID string) ([]mode
 		ID         string `json:"id"`
 		Status     int    `json:"status"`
 		ClientHash string `json:"clientHash"`
+		LastFour   string `json:"lastFourDigits"`
+		// strings in the app 4.8.3 log ("12", "2026"); any JSON value is
+		// accepted, so an odd date never hides a card
+		Month any `json:"validityDateMonth"`
+		Year  any `json:"validityDateYear"`
 	}
 	path, q := "Payments/credit-cards", params(nil)
 	if parkingID != "" {
@@ -237,9 +243,22 @@ func (c *Client) CreditCards(ctx context.Context, jwt, parkingID string) ([]mode
 	}
 	out := make([]model.Card, len(r))
 	for i, v := range r {
-		out[i] = model.Card{ID: v.ID, Status: v.Status, ClientHash: v.ClientHash}
+		out[i] = model.Card{ID: v.ID, Status: v.Status, ClientHash: v.ClientHash, LastFour: v.LastFour,
+			ExpMonth: looseInt(v.Month), ExpYear: looseInt(v.Year)}
+		if y := out[i].ExpYear; y > 0 && y < 100 {
+			out[i].ExpYear = 2000 + y
+		}
 	}
 	return out, nil
+}
+
+// looseInt reads a JSON number or numeric string; 0 when it is neither.
+func looseInt(v any) int {
+	n, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(v)))
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // Offers lists spots offered within [start, end).

@@ -1,6 +1,7 @@
 {{define "content"}}
 {{if .NoPlate}}<section class="card" role="alert"><p>Nie podano numeru rejestracyjnego. <a href="#settings">Uzupełnij go w ustawieniach</a> (musi być taki sam jak w aplikacji serwisu). <a href="/pomoc#zanim-zaczniesz">Co przygotować przed startem</a>.</p></section>{{end}}
 {{if .NoParking}}<section class="card" role="alert"><p>Nie wskazano parkingu. <a href="#settings">Uzupełnij identyfikator parkingu w ustawieniach.</a> Pierwszy raz? <a href="/pomoc#zanim-zaczniesz">Co przygotować przed startem</a>.</p></section>{{end}}
+{{if .CardWarn}}<section class="card" role="alert"><p>{{.CardWarn}}</p></section>{{end}}
 {{if .FlashErr}}<div class="alert err" role="alert">{{.FlashErr}}</div>{{end}}
 <h2 class="section-title">Stan</h2>
 <section id="kpis" class="card stan" aria-label="Stan">
