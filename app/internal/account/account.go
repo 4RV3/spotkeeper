@@ -49,6 +49,7 @@ type entry struct {
 	// vehicle/card resolved for plate; valid only while sess is reused.
 	plate, vid, cid string
 	resolved        time.Time // when vehicle and card were read
+	warming         bool      // Warm is reading them again
 }
 
 // Preparer builds jobs from users, caching service sessions per login.
@@ -100,7 +101,9 @@ func (p *Preparer) Invalidate(login string) {
 	p.mu.Unlock()
 }
 
-func (p *Preparer) session(ctx context.Context, login, plate string) (model.Session, string, string, error) {
+// session returns the session, vehicle and card. quick takes what is cached as
+// it is: no routine prolongation and no repeated reading of vehicle and card.
+func (p *Preparer) session(ctx context.Context, login, plate string, quick bool) (model.Session, string, string, error) {
 	p.mu.Lock()
 	e := p.cache[login]
 	if e == nil {
@@ -111,13 +114,13 @@ func (p *Preparer) session(ctx context.Context, login, plate string) (model.Sess
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	want := normPlate(plate)
-	if err := p.ensure(ctx, e, login, true); err != nil {
+	if err := p.ensure(ctx, e, login, !quick); err != nil {
 		return model.Session{}, "", "", err
 	}
 	if e.vid == "" || e.plate != want {
 		return p.fill(ctx, e, want, plate)
 	}
-	if p.now().Sub(e.resolved) >= resolveTTL {
+	if !quick && p.now().Sub(e.resolved) >= resolveTTL {
 		if _, _, _, err := p.fill(ctx, e, want, plate); err != nil {
 			slog.Warn("vehicle_card_refresh_failed", "login", login, "err", err.Error())
 		}
@@ -289,11 +292,59 @@ func (p *Preparer) Verify(ctx context.Context, login, password, plate string) er
 
 // Prepare builds the reservation Job for user u on day.
 func (p *Preparer) Prepare(ctx context.Context, u model.User, day string) (model.Job, error) {
+	return p.prepare(ctx, u, day, false)
+}
+
+// Quick is a Preparer for the monitor: a freed spot is booked on the cached
+// session, vehicle and card without any call first; Warm keeps them fresh.
+type Quick struct{ *Preparer }
+
+// Prepare builds the Job from what is cached (reading what is missing).
+func (q Quick) Prepare(ctx context.Context, u model.User, day string) (model.Job, error) {
+	return q.prepare(ctx, u, day, true)
+}
+
+// Warm refreshes what Quick uses: the payment IP and, once they are older than
+// resolveTTL, the vehicle and card. It does not hold up a concurrent Prepare;
+// with nothing cached yet there is nothing to refresh.
+func (p *Preparer) Warm(ctx context.Context, u model.User) {
+	if u.IP == "" && p.PublicIP != nil {
+		_, _ = p.PublicIP(ctx) // cached by the lookup; Prepare reports errors
+	}
+	p.mu.Lock()
+	e := p.cache[u.Login]
+	p.mu.Unlock()
+	if e == nil {
+		return
+	}
+	want := normPlate(u.Plate)
+	e.mu.Lock()
+	if e.vid == "" || e.plate != want || e.warming || p.now().Sub(e.resolved) < resolveTTL {
+		e.mu.Unlock()
+		return
+	}
+	e.warming = true
+	jwt := e.sess.JWT
+	e.mu.Unlock()
+	vid, cid, err := p.resolve(ctx, jwt, u.Plate)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.warming = false
+	if err != nil {
+		slog.Warn("vehicle_card_refresh_failed", "login", u.Login, "err", err.Error())
+		return
+	}
+	if e.plate == want {
+		e.vid, e.cid, e.resolved = vid, cid, p.now()
+	}
+}
+
+func (p *Preparer) prepare(ctx context.Context, u model.User, day string, quick bool) (model.Job, error) {
 	start, end, err := timeutil.DayWindow(day)
 	if err != nil {
 		return model.Job{}, err
 	}
-	s, vid, cid, err := p.session(ctx, u.Login, u.Plate)
+	s, vid, cid, err := p.session(ctx, u.Login, u.Plate, quick)
 	if err != nil {
 		return model.Job{}, err
 	}

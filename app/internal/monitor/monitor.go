@@ -33,6 +33,12 @@ type Preparer interface {
 	Prepare(ctx context.Context, u model.User, day string) (model.Job, error)
 }
 
+// Warmer is the optional part of Preparer that refreshes in the background what
+// Prepare uses, so that a freed spot is booked without waiting for it.
+type Warmer interface {
+	Warm(ctx context.Context, u model.User)
+}
+
 // Timeliner returns free counts for the week starting at start.
 type Timeliner interface {
 	Timeline(ctx context.Context, jwt, parkingID string, start time.Time) ([]model.DayFree, error)
@@ -332,6 +338,7 @@ func (m *Monitor) tick(ctx context.Context, now time.Time, stats *tickStats) err
 	if parkingID == "" {
 		return errors.New("no parking configured")
 	}
+	m.warm(ctx, mons)
 	jwt, ok := m.cachedJWT()
 	if !ok {
 		var err error
@@ -423,6 +430,32 @@ func (m *Monitor) tick(ctx context.Context, now time.Time, stats *tickStats) err
 		m.event("info", "%s: jest wolne miejsce (wolnych: %d) — próba rezerwacji", shortDay(day), free[day])
 	}
 	return firstErr
+}
+
+// warm starts Warm for every monitored user, next to the availability check.
+func (m *Monitor) warm(ctx context.Context, mons []model.Monitor) {
+	w, ok := m.prep.(Warmer)
+	if !ok {
+		return
+	}
+	seen := map[string]bool{}
+	for _, mo := range mons {
+		if seen[mo.Login] {
+			continue
+		}
+		seen[mo.Login] = true
+		u, err := m.st.GetUser(mo.Login)
+		if err != nil {
+			continue // reported when the day is booked
+		}
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			wctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			w.Warm(wctx, u)
+		}()
+	}
 }
 
 func (m *Monitor) attempt(ctx context.Context, mo model.Monitor, now time.Time, key string) {

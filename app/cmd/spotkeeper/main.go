@@ -156,7 +156,7 @@ func build(cfg config.Config) (*app, error) {
 	fut.Events = events.Add
 	// Days already open for booking that the user watches: availability is polled
 	// on the user's cadence and a freed spot is reserved at once, on any level.
-	mon := monitor.NewMonitor(st, prep, pc, eng, results, monitor.MonitorConfig{
+	mon := monitor.NewMonitor(st, account.Quick{Preparer: prep}, pc, eng, results, monitor.MonitorConfig{
 		Interval:    monitorInterval,
 		ParkingFunc: parkingID,
 		AheadDays:   store.DefaultAheadDays,
