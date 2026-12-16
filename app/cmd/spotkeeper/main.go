@@ -54,6 +54,7 @@ type app struct {
 	future   *future.Future
 	monitor  *monitor.Monitor
 	followup *followup.Followup
+	events   *eventSink
 	handler  http.Handler
 	// settings-backed values the loops read (exposed for tests)
 	releaseTime func() string
@@ -133,10 +134,15 @@ func build(cfg config.Config) (*app, error) {
 		prep.Invalidate(login)
 		return prep.Session(ctx, login)
 	}
+	// every step of a reservation, the monitor and payment re-checks go to the
+	// log in the panel
+	events := newEventSink(st.AddMonitorEvent)
+	eng.Events = events.Add
 	// Unconfirmed payments are re-checked after 5 and 30 min; every result
 	// (paid, unconfirmed, failed) is logged.
 	var results followup.Notifier = logNotifier{}
 	fu := followup.New(pc, prep, st, results, slog.Default())
+	fu.Events = events.Add
 	results = fu.Wrap(results)
 
 	releaseTime := func() string { return settings().ReleaseTime }
@@ -146,6 +152,7 @@ func build(cfg config.Config) (*app, error) {
 		AheadDays:   store.DefaultAheadDays,
 		AheadFunc:   func() int { return settings().AheadDays },
 	})
+	fut.Events = events.Add
 	// Days already open for booking that the user watches: availability is polled
 	// on the user's cadence and a freed spot is reserved at once, on any level.
 	mon := monitor.NewMonitor(st, prep, pc, eng, results, monitor.MonitorConfig{
@@ -161,11 +168,7 @@ func build(cfg config.Config) (*app, error) {
 			p := settings().MonitorPlan
 			return p.Open(now), p.Describe(now)
 		},
-		Events: func(at time.Time, level, text string) {
-			if err := st.AddMonitorEvent(at, level, text); err != nil {
-				slog.Warn("monitor_event_save", "err", err.Error())
-			}
-		},
+		Events: events.Add,
 	})
 	runCheck := func(ctx context.Context, progress func(int, string, bool, check.Step)) []check.Step {
 		return check.Run(ctx, check.Deps{
@@ -208,7 +211,7 @@ func build(cfg config.Config) (*app, error) {
 			return runCheck(ctx, p)
 		},
 	})
-	return &app{cfg: cfg, store: st, future: fut, monitor: mon, followup: fu, handler: h,
+	return &app{cfg: cfg, store: st, future: fut, monitor: mon, followup: fu, events: events, handler: h,
 		releaseTime: releaseTime, amount: amount, parkingID: parkingID}, nil
 }
 
@@ -238,6 +241,7 @@ func run(ctx context.Context, getenv func(string) string, ready chan<- string) e
 		return err
 	}
 	defer a.store.Close()
+	defer a.events.Close() // before the store closes
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {

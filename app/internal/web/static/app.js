@@ -478,7 +478,7 @@
   tick();
   setInterval(tick, 30000);
 
-  // Activity tabs: "Ostatnie rezerwacje" / "Logi monitora". Without JS both lists
+  // Activity tabs: "Ostatnie rezerwacje" / "Logi". Without JS both lists
   // show one under the other. The choice survives the auto-refresh and reloads.
   function applyTabs() {
     var sec = document.getElementById('activity');

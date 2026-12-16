@@ -44,6 +44,8 @@ type Followup struct {
 	Delays []time.Duration
 	// Now is a test hook.
 	Now func() time.Time
+	// Events, if set, receives the outcome of every check for the panel's log.
+	Events func(at time.Time, level, text string)
 
 	api  PaymentAPI
 	sess SessionSource
@@ -206,6 +208,17 @@ func (f *Followup) check(ctx context.Context, login, day, kind, paymentID string
 	}
 	confirmed := err == nil && status == 2
 	f.log.Info("payment_followup", "login", login, "day", day, "check", n, "status", status, "confirmed", confirmed)
+	if f.Events != nil {
+		sd := day[8:] + "." + day[5:7]
+		switch {
+		case confirmed:
+			f.Events(f.Now(), "ok", fmt.Sprintf("%s: płatność potwierdzona po %d min", sd, int(d.Minutes())))
+		case err != nil:
+			f.Events(f.Now(), "warn", fmt.Sprintf("%s: ponowne sprawdzenie płatności nieudane: %s", sd, err.Error()))
+		default:
+			f.Events(f.Now(), "warn", fmt.Sprintf("%s: płatność nadal niepotwierdzona po %d min", sd, int(d.Minutes())))
+		}
+	}
 	if confirmed {
 		task.Status = model.StatusPaid
 		task.Detail = fmt.Sprintf("płatność potwierdzona po %d min", int(d.Minutes()))

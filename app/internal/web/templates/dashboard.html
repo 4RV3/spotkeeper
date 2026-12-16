@@ -87,11 +87,11 @@
 </details>
 </section>
 
-<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje i logi monitora">
+<section id="activity" class="card ledger" aria-label="Ostatnie rezerwacje i logi">
 <div class="card-head">{{icon "list"}}<h2 class="tab-title">Ostatnie rezerwacje</h2>
 <div class="tabs" role="tablist" aria-label="Widok" hidden>
 <button type="button" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="true" data-tab="tasks">Ostatnie rezerwacje</button>
-<button type="button" role="tab" id="tab-monlog" aria-controls="panel-monlog" aria-selected="false" data-tab="monlog">Logi monitora</button>
+<button type="button" role="tab" id="tab-monlog" aria-controls="panel-monlog" aria-selected="false" data-tab="monlog">Logi</button>
 </div></div>
 <div id="panel-tasks" class="tab-panel" role="tabpanel" aria-labelledby="tab-tasks">
 {{if .Tasks}}<table class="tasks">
@@ -101,12 +101,12 @@
 {{end}}</tbody></table>{{else}}<p class="muted">Brak rezerwacji.</p>{{end}}
 </div>
 <div id="panel-monlog" class="tab-panel" role="tabpanel" aria-labelledby="tab-monlog">
-<h3 class="tab-fallback">{{icon "eye"}}Logi monitora</h3>
+<h3 class="tab-fallback">{{icon "eye"}}Logi</h3>
 {{if .MonLog}}<ol class="monlog">
 {{range .MonLog}}<li class="ml-{{.Level}}"><time>{{.Day}} {{.Time}}</time><span class="ml-text">{{.Text}}{{if gt .Count 1}} <span class="ml-count" title="powtórzone {{.Count}} razy, {{.Range}}">×{{.Count}} · {{.Range}}</span>{{end}}</span></li>
 {{end}}</ol>
-<p class="muted hint">Najnowsze na górze, ostatnie 200 wpisów. Powtarzające się wpisy są łączone (×N i zakres godzin).</p>
-{{else}}<p class="muted">Brak wpisów. Logi pojawią się, gdy dodasz monitor dnia w kalendarzu.</p>{{end}}
+<p class="muted hint">Najnowsze na górze, ostatnie 300 wpisów. Kolumna „Próby” w rezerwacjach liczy wysłane żądania rezerwacji; „próba N/10” w logach liczy też podejścia bez pasującego miejsca lub bez tokenu. Powtarzające się wpisy są łączone (×N i zakres godzin).</p>
+{{else}}<p class="muted">Brak wpisów. Logi pojawią się przy najbliższej rezerwacji automatycznej albo gdy dodasz monitor dnia w kalendarzu.</p>{{end}}
 </div>
 </section>
 </div>

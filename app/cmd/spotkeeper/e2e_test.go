@@ -155,6 +155,21 @@ func TestE2EFutureReservation(t *testing.T) {
 		tk.ReservationID != "res1" || tk.PaymentID != "pay1" {
 		t.Fatalf("task: %+v", tk)
 	}
+	a.events.Close()
+	evs, err := a.store.ListMonitorEvents(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := ""
+	for _, e := range evs {
+		log = e.Level + " " + e.Text + "\n" + log
+	}
+	for _, want := range []string{"start rezerwacji", "próba 1/10: lista miejsc w", "próba 1/10: token Turnstile w",
+		"próba 1/10: rezerwacja przyjęta po", "płatność 15,00 zł rozpoczęta", "ok " + day[8:] + "." + day[5:7] + ": zarezerwowano i opłacono miejsce spot1. Wysłane żądania rezerwacji: 1"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("panel log lacks %q:\n%s", want, log)
+		}
+	}
 }
 
 func TestGracefulShutdown(t *testing.T) {

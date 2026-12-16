@@ -106,6 +106,9 @@ type Engine struct {
 	Relogin func(ctx context.Context, login string) (string, error)
 	// Amount, if set and > 0, overrides cfg.PaymentAmount at each payment.
 	Amount func() float64
+	// Events, if set, receives the steps of every run for the log shown in the
+	// panel (level "info", "ok", "warn" or "error"). It must not block.
+	Events func(at time.Time, level, text string)
 }
 
 func (e *Engine) logger() *slog.Logger {
@@ -121,6 +124,9 @@ type runStats struct {
 	firstResNs atomic.Int64 // ns since base, +1; 0 = none
 	minted     atomic.Int64
 	relogged   bool // Relogin already used in this run (run goroutine only)
+
+	// where the run's time went (real clock, run goroutine only)
+	offers, tokens, reserves, payment time.Duration
 }
 
 // withRelogin calls fn with job.JWT; on a 401 it re-logs in once per run,
@@ -134,6 +140,11 @@ func (e *Engine) withRelogin(ctx context.Context, job *model.Job, st *runStats, 
 	st.relogged = true
 	jwt, rerr := e.Relogin(ctx, job.Login)
 	e.logger().Warn("session_relogin", "login", job.Login, "day", job.Day, "ok", rerr == nil && jwt != "")
+	if rerr != nil || jwt == "" {
+		e.event(job, "error", "sesja wygasła (HTTP 401), ponowne logowanie nieudane")
+	} else {
+		e.event(job, "warn", "sesja wygasła (HTTP 401), zalogowano ponownie")
+	}
 	if rerr != nil || jwt == "" {
 		return err
 	}
@@ -231,7 +242,16 @@ func (e *Engine) Run(ctx context.Context, job model.Job) model.Result {
 		}
 	}
 	st.base = e.Now()
+	level := job.Level
+	switch level {
+	case "":
+		level = "dowolny"
+	case model.LevelServiceRandom:
+		level = model.LevelServiceRandomLabel
+	}
+	e.event(&job, "info", "start rezerwacji, poziom: %s, limit czasu żądania rezerwacji: %s", level, secs(reserveTimeout))
 	r := e.run(ctx, &job, st)
+	e.summary(&job, st, r)
 	first := int64(-1)
 	if v := st.firstResNs.Load(); v > 0 {
 		first = ms(time.Duration(v - 1))
@@ -244,7 +264,8 @@ func (e *Engine) Run(ctx context.Context, job model.Job) model.Result {
 		"status", r.Status, "attempts", r.Attempts, "spot", r.SpotID,
 		"reservation_id", r.ReservationID, "payment_id", r.PaymentID, "err", truncate(r.Err),
 		"first_reserve_ms", first,
-		"total_ms", ms(e.Now().Sub(st.base)), "tokens_minted", int(st.minted.Load()))
+		"total_ms", ms(e.Now().Sub(st.base)), "tokens_minted", int(st.minted.Load()),
+		"offers_ms", ms(st.offers), "token_ms", ms(st.tokens), "reserve_ms", ms(st.reserves), "payment_ms", ms(st.payment))
 	return r
 }
 
@@ -295,22 +316,34 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		// app does, but the offers call does not wait for it
 		drawn := e.serviceRandom(ctx, job)
 		var offers model.Offers
+		t0 := time.Now()
 		err := e.withRelogin(ctx, job, st, func(jwt string) (err error) {
 			offers, err = e.api.Offers(ctx, jwt, job.ParkingID, job.Start, job.End)
 			return
 		})
+		offersTook := time.Since(t0)
 		var spot model.Spot
-		found := false
+		found, source := false, ""
 		if err == nil {
-			spot, found = e.pickSpot(job, offers.Spots, rejected, drawn)
+			spot, source, found = e.pickSpot(job, offers.Spots, rejected, drawn)
 		}
+		st.offers += time.Since(t0) // with the wait for the service's random spot
 		if !found {
+			if ctx.Err() == nil {
+				if err != nil {
+					e.event(job, "warn", "próba %d/%d: błąd pobierania listy miejsc po %s: %s", attempt, max, secs(offersTook), shortErr(err))
+				} else {
+					e.event(job, "info", "próba %d/%d: lista miejsc w %s, wolnych %d, żadne nie pasuje", attempt, max, secs(offersTook), len(offers.Spots))
+				}
+			}
 			if !pause(e.pollInterval()) {
 				return cancelled()
 			}
 			continue
 		}
 		rejected[spot.ID] = true
+		e.event(job, "info", "próba %d/%d: lista miejsc w %s, wolnych %d, wybrane %s (%s)",
+			attempt, max, secs(offersTook), len(offers.Spots), shortSpot(spot.ID), source)
 
 		url := offers.TurnstileURL
 		if e.cfg.TurnstilePrefix == "" || !strings.HasPrefix(url, e.cfg.TurnstilePrefix) {
@@ -319,7 +352,10 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 				Err: "the service did not issue a contextual verification URL"}
 		}
 		checkout := e.checkoutContext(ctx, job, spot.ID)
+		t0 = time.Now()
 		tok, err := e.tok.Token(ctx, url, fmt.Sprintf("%s:%d", runID, attempt))
+		tokenTook := time.Since(t0)
+		st.tokens += tokenTook
 		st.minted.Add(1)
 		if err != nil {
 			e.claims.Release(job.Day, spot.ID)
@@ -334,7 +370,8 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 			} else if errors.As(err, &tp) {
 				code, retry = tp.Code, tp.Retryable
 			}
-			e.logger().Warn("token_error", "login", job.Login, "day", job.Day, "code", code, "retryable", retry)
+			e.logger().Warn("token_error", "login", job.Login, "day", job.Day, "code", code, "retryable", retry, "token_ms", ms(tokenTook))
+			e.event(job, "warn", "próba %d/%d: brak tokenu Turnstile po %s: %s", attempt, max, secs(tokenTook), code)
 			if !retry {
 				return model.Result{Status: model.StatusFailed, Attempts: reserves,
 					Err: "Context verification failed: " + code}
@@ -345,7 +382,10 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 			continue
 		}
 
+		e.event(job, "info", "próba %d/%d: token Turnstile w %s", attempt, max, secs(tokenTook))
+		t0 = time.Now()
 		e.awaitCheckout(ctx, checkout)
+		checkoutTook := time.Since(t0)
 		d0 := e.Now().Sub(st.base)
 		if d0 < 0 {
 			d0 = 0
@@ -353,11 +393,14 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		st.firstResNs.CompareAndSwap(0, int64(d0)+1)
 		rc, cancel := context.WithTimeout(ctx, reserveTimeout)
 		var resID string
+		t0 = time.Now()
 		err = e.withRelogin(ctx, job, st, func(jwt string) (err error) {
 			resID, err = e.api.Reserve(rc, jwt, spot.ID, job.Start, job.End, tok.Value, job.VehicleID)
 			return
 		})
 		cancel()
+		reserveTook := time.Since(t0)
+		st.reserves += reserveTook
 		reserves++
 		ec := 0
 		var ae *model.APIError
@@ -367,12 +410,18 @@ func (e *Engine) run(ctx context.Context, job *model.Job, st *runStats) model.Re
 		}
 		e.logger().Info("reservation_attempt", "login", job.Login, "day", job.Day, "attempt", attempt,
 			"spot", spot.ID, "ok", err == nil, "err_code", ec, "err", shortErr(err),
-			"since_start_ms", ms(e.Now().Sub(st.base)), "url_h", h8(url), "sid_h", sidHash(url))
+			"since_start_ms", ms(e.Now().Sub(st.base)), "url_h", h8(url), "sid_h", sidHash(url),
+			"reserve_ms", ms(reserveTook), "offers_ms", ms(offersTook), "token_ms", ms(tokenTook),
+			"checkout_wait_ms", ms(checkoutTook), "offers", len(offers.Spots))
 		if err == nil {
+			e.event(job, "info", "próba %d/%d: rezerwacja przyjęta po %s (%s od startu)", attempt, max, secs(reserveTook), e.sinceStart(st))
 			return e.pay(ctx, job, st, spot.ID, resID, reserves)
 		}
 		// the original workflow re-picks randomly among all spots, including one that just
 		// failed; free the spot again for ourselves and our siblings.
+		if ctx.Err() == nil {
+			e.event(job, "warn", "próba %d/%d: rezerwacja %s (%s od startu)", attempt, max, reserveFailure(err, reserveTook), e.sinceStart(st))
+		}
 		e.claims.Release(job.Day, spot.ID)
 		delete(rejected, spot.ID)
 		if ctx.Err() != nil {
@@ -423,6 +472,11 @@ func (e *Engine) warmBrowser(ctx context.Context, job model.Job) {
 	}
 	e.logger().Info("browser_warm", "login", job.Login, "day", job.Day, "ok", errText == "",
 		"took_ms", ms(time.Since(t0)), "before_release_ms", ms(time.Until(job.NotBefore)), "err", errText)
+	if errText == "" {
+		e.event(&job, "info", "przeglądarka Turnstile rozgrzana w %s (%s przed otwarciem)", secs(time.Since(t0)), secs(time.Until(job.NotBefore)))
+	} else if ctx.Err() == nil {
+		e.event(&job, "warn", "rozgrzewanie przeglądarki Turnstile nieudane po %s: %s", secs(time.Since(t0)), errText)
+	}
 }
 
 // serviceRandom starts, for model.LevelServiceRandom, the timeline call that
@@ -461,9 +515,10 @@ func (e *Engine) serviceRandom(ctx context.Context, job *model.Job) <-chan strin
 // pickSpot claims a spot from spots. With drawn set (service random mode) it
 // takes the spot the service drew when it is among the offers, usable and
 // free; otherwise, and in every other mode, it draws one itself (any level
-// in service random mode).
-func (e *Engine) pickSpot(job *model.Job, spots []model.Spot, rejected map[string]bool, drawn <-chan string) (model.Spot, bool) {
+// in service random mode). The string says in Polish who drew the spot.
+func (e *Engine) pickSpot(job *model.Job, spots []model.Spot, rejected map[string]bool, drawn <-chan string) (model.Spot, string, bool) {
 	level := job.Level
+	by := "wylosowane przez SpotKeepera"
 	if drawn != nil {
 		level = ""
 		id := <-drawn
@@ -474,9 +529,10 @@ func (e *Engine) pickSpot(job *model.Job, spots []model.Spot, rejected map[strin
 			}
 			if !s.Handicapped && !s.Charger && !s.MiniEV && !rejected[s.ID] && e.claims.Claim(job.Day, s.ID) {
 				e.logger().Debug("spot_pick", "login", job.Login, "day", job.Day, "source", "service", "spot", s.ID)
-				return s, true
+				return s, "wylosowane przez serwis", true
 			}
 			source = "own_service_spot_unusable"
+			by += ", bo wskazane przez serwis nie pasuje"
 			break
 		}
 		if id == "" {
@@ -487,10 +543,10 @@ func (e *Engine) pickSpot(job *model.Job, spots []model.Spot, rejected map[strin
 	for {
 		spot, found := SelectSpot(spots, level, func(id string) bool { return rejected[id] }, e.Rand)
 		if !found {
-			return model.Spot{}, false
+			return model.Spot{}, "", false
 		}
 		if e.claims.Claim(job.Day, spot.ID) {
-			return spot, true
+			return spot, by, true
 		}
 		rejected[spot.ID] = true
 	}
@@ -559,6 +615,8 @@ func (e *Engine) retryN(ctx context.Context, tries int, wait time.Duration, job 
 // App 4.7.1 also sent Payments/start-payment before the card payment; 4.8.1
 // no longer does.
 func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, resID string, attempts int) model.Result {
+	t0 := time.Now()
+	defer func() { st.payment = time.Since(t0) }()
 	res := model.Result{SpotID: spotID, ReservationID: resID, Attempts: attempts, Status: model.StatusUnconfirmed}
 	amount := e.cfg.PaymentAmount
 	if e.Amount != nil {
@@ -578,6 +636,7 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 	}); err != nil {
 		e.logger().Warn("payment_amount_fallback", "login", job.Login, "day", job.Day,
 			"amount", amount, "err", shortErr(err))
+		e.event(job, "warn", "płatność: nie pobrano ceny (%s), używam kwoty z ustawień: %s", shortErr(err), zl(amount))
 	} else if amt.Free {
 		e.logger().Info("payment_free", "login", job.Login, "day", job.Day, "reservation_id", resID)
 		res.Status = model.StatusPaid
@@ -595,6 +654,7 @@ func (e *Engine) pay(ctx context.Context, job *model.Job, st *runStats, spotID, 
 		return res
 	}
 	res.PaymentID = payID
+	e.event(job, "info", "płatność %s rozpoczęta po %s, czekam na potwierdzenie", zl(amount), secs(time.Since(t0)))
 	polls := e.cfg.PayPolls
 	if polls <= 0 {
 		polls = 20

@@ -626,7 +626,7 @@ func (s *Server) monitorEvent(level, text string) {
 }
 
 // monLogLimit is how many monitor log lines the panel shows.
-const monLogLimit = 200
+const monLogLimit = 300
 
 type monLogView struct {
 	Time, Day, Level, Text string
